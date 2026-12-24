@@ -1,0 +1,54 @@
+{
+  "sentient.zip": {
+    "url": "https://github.com/Booska9185/Sentient-Skyrim-LE/releases/download/v1.0/Sentient.Skyrim.LE-1.0-Nexus.zip",
+    "sha256": "46403f55252b32d1831385499fa798025c426075f3191a328543ee07b697d245"
+  },
+  "whisper.zip": {
+    "url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-blas-bin-x64.zip",
+    "sha256": "98a4691eb23a3a2afe91b0773bea5b2b4bcd5e7432a49e588724e84268711f11"
+  },
+  "tone/model.onnx": {
+    "url": "https://huggingface.co/t-tech/T-one/resolve/main/model.onnx",
+    "sha256": "707e4a282d5036304a0b8603ad83945840c3075f53c49911ef88c19bcc5a7d52"
+  },
+  "whisper/ggml-small-q5_1.bin": {
+    "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
+    "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"
+  },
+  "voices/ru_RU-denis-medium.onnx": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx",
+    "sha256": "879bc365cb14d1380e3f5ed6044162ccf54c99f6161871569b7f830aec3ce841"
+  },
+  "voices/ru_RU-denis-medium.onnx.json": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx.json",
+    "sha256": "5891b94580ae739a8cdc5d17591db6800333f85164d13599aca893883d99b9eb"
+  },
+  "voices/ru_RU-dmitri-medium.onnx": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx",
+    "sha256": "9ed9941bac7373f2ec1be36627e0e71a349a59ca5522d4363fd50701db05193a"
+  },
+  "voices/ru_RU-dmitri-medium.onnx.json": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx.json",
+    "sha256": "c3741c9c1558fc38e902fd80d39155c32a7d019d7d17e3a43eac66b7bd3fbe09"
+  },
+  "voices/ru_RU-irina-medium.onnx": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx",
+    "sha256": "4b728cb782e535c3042df35a7f29c08a720e72ceb3ad681d5bc786db4011fadd"
+  },
+  "voices/ru_RU-irina-medium.onnx.json": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx.json",
+    "sha256": "f525573fbc96f2f8c07cb4a1299496bd1aee3b807c81a27f408a6a282310491f"
+  },
+  "voices/ru_RU-ruslan-medium.onnx": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/ruslan/medium/ru_RU-ruslan-medium.onnx",
+    "sha256": "0e1ca670683224328d07a6b28d45295dd00de18f50d4b94b62882b8e39681ffa"
+  },
+  "voices/ru_RU-ruslan-medium.onnx.json": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/ruslan/medium/ru_RU-ruslan-medium.onnx.json",
+    "sha256": "430d08ebafe33b6d187a7d7918517b9ab410534230d426db94452b32ebb13de1"
+  },
+  "voices/v5_6_ru.pt": {
+    "url": "https://models.silero.ai/models/tts/ru/v5_6_ru.pt",
+    "sha256": "04cc9b1d08ce38bcaa9d02c488d80d3e6806d17f7eaa7c95982f36a3cbf50b2e"
+  }
+}
