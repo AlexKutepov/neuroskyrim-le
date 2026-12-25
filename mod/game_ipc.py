@@ -238,7 +238,7 @@ def handle_socket_connection(conn: socket.socket, addr: tuple, api_key: str, mod
             try:
                 command = json.loads(payload).get("command")
                 is_fire_and_forget = command in (
-                    "fork", "record_event", "record_dialogue", "ru_overheard", "ru_verified_gift", "ru_story_heard", "ru_road_heard", "sync_environment", "player_pose",
+                    "fork", "record_event", "record_dialogue", "ru_overheard", "ru_verified_gift", "ru_topic_receipt", "ru_story_heard", "ru_road_heard", "sync_environment", "player_pose",
                     "load_game", "quickload", "save_game", "save_checkpoint", "quicksave",
                     "cancel_microphone_listen", "play_host_audio",
                 )
@@ -478,7 +478,7 @@ def _dispatch_openmw_payload(raw_payload: str, r_id: str, log_path: str, api_key
         req = json.loads(raw_payload) if isinstance(raw_payload, str) else raw_payload
         cmd_name = str(req.get("command") or "")
         is_fire_and_forget = cmd_name in (
-            "fork", "record_event", "record_dialogue", "ru_overheard", "ru_verified_gift", "ru_story_heard", "ru_road_heard", "sync_environment", "player_pose",
+            "fork", "record_event", "record_dialogue", "ru_overheard", "ru_verified_gift", "ru_topic_receipt", "ru_story_heard", "ru_road_heard", "sync_environment", "player_pose",
             "load_game", "save_game", "save_checkpoint", "quicksave",
             "cancel_microphone_listen", "play_host_audio",
         )

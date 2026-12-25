@@ -2463,12 +2463,15 @@ static std::string OfficeLabel(const std::string& k,bool done=false,int price=0)
     if(k=="sellmead")return done?"\322\360\350 \341\363\362\373\353\352\350 \354\270\344\340 \357\360\356\344\340\355\373 \347\340 60 \361\345\357\362\350\354\356\342.":"\317\360\356\344\340\362\374 3 \341\363\362\373\353\352\350 \354\270\344\340 \347\340 60?";
     return "";
 }
+#include "../quest_dialogue.inl"
+
 bool BuildOffer(const JsonValue& json, const ActorInfo& a, Offer& out) {
     if (!a.ref || json["owner"].Str()!=FormIdHex(a.refId)) return false;
     out=Offer{};
     out.ref=a.refId;
     out.kind=json["kind"].Str();
     const auto& kind=out.kind;
+    if(kind=="native_topic")return QuestOffer(json,a,out);
     if(kind=="escort" || kind=="recruit" || kind=="passage" || kind=="visit"){
         const auto& amount=json["price"];
         const bool quiet=QuietTruce(a);
@@ -2613,6 +2616,10 @@ void PresentOffer(const JsonValue& json) {
     ActorInfo actor;
     Offer fresh;
     if (!CheckPartner(actor,g_targetRef) || !BuildOffer(json,actor,fresh)) {
+        if(json["kind"].Str()=="native_topic"){
+            HudMessage("\317\356\344\356\351\344\350 \341\353\350\346\345 \350 \357\360\356\342\345\360\374 \362\345\354\363 \342 \354\345\355\376 Skyrim.",3.5f);
+            return;
+        }
         HudMessage("\323\361\353\356\342\350\377 \361\344\345\353\352\350 \350\347\354\345\355\350\353\350\361\374. \315\350\367\345\343\356 \355\345 \357\345\360\345\344\340\355\356.",3.5f);
         return;
     }
@@ -2704,6 +2711,10 @@ void OnAcceptOrDecline(bool accept) {
     Offer current;
     if (NowMs()>old.expires || (g_pending!=Pending::None && g_pending!=Pending::Mic) ||
         !CheckPartner(actor,old.ref) || (accept && (!BuildOffer(old.source,actor,current) || current.hold!=old.hold || current.price!=old.price))) {
+        if(old.kind=="native_topic"){
+            HudMessage("\323\361\353\356\342\350\377 \360\340\347\343\356\342\356\360\340 \350\347\354\345\355\350\353\350\361\374. \316\362\342\345\362 \355\345 \342\373\341\360\340\355.",3.f);
+            return;
+        }
         HudMessage("\321\344\345\353\352\340 \355\345\344\356\361\362\363\357\355\340. \315\350\367\345\343\356 \355\345 \357\345\360\345\344\340\355\356.",3.0f);
         return;
     }
@@ -2713,6 +2724,10 @@ void OnAcceptOrDecline(bool accept) {
         g_pending=Pending::None;
         g_micDeadlineMs=0;
         g_userSpeakingNow=false;
+    }
+    if(old.kind=="native_topic"){
+        if(accept)BeginQuestDialogue(actor,current);
+        return;
     }
     if(!OfficeLabel(old.kind).empty()){
         if(!accept){HudMessage("\321\344\345\353\352\340 \356\362\354\345\355\345\355\340.",2.f);return;}
@@ -3999,7 +4014,13 @@ void ControllerInit() {
         if (d.sceneId) {
             info=",\"ru_trace\":"+JsonStr(std::to_string(GetCurrentProcessId())+"-"+std::to_string(d.trace))+
                  ",\"ru_scene_id\":"+JsonStr(FormIdHex(d.sceneId))+",\"ru_step\":"+std::to_string(d.step);
-        } else RememberGameLine(d);
+        } else {
+            RememberGameLine(d);
+            if(!d.prompt.empty() && d.prompt!="Dialogue"){
+                info=",\"ru_choice\":"+JsonStr(d.prompt)+",\"ru_task_stage\":"+
+                     std::to_string(EngineNativeQuestStage(NativeQuestId(d.speakerBaseId)));
+            }
+        }
         IpcSend(BasePayload("record_dialogue") + ",\"ru_native\":true,\"npc\":" + JsonStr(d.speakerName) +
                 ",\"npc_id\":" + JsonStr(FormIdHex(d.speakerBaseId)) +
                 ",\"instance_id\":" + JsonStr(FormIdHex(d.speakerRefId)) +
@@ -4084,7 +4105,12 @@ void ControllerFrame() {
     if (g_chat.id && (!focus || IsMenuMode() || IsMenuOpenKind(MenuKind::Loading))) ReleaseChat();
     g_hadGameFocus = focus;
     if (StoryActive() && !StoryAllowed()) StopStory();
-    if (IsMenuOpenKind(MenuKind::Loading) || IsMenuOpenKind(MenuKind::Main)) return;
+    if (IsMenuOpenKind(MenuKind::Loading) || IsMenuOpenKind(MenuKind::Main)) {
+        g_questTalk={};
+        return;
+    }
+    if(focus && g_worldReady && IsMenuOpenKind(MenuKind::Dialogue))WorldSpeechTick();
+    if(QuestDialogueTick(focus))return;
     static std::uint64_t previousTick = 0;
     const auto tick = NowMs();
     if (!focus && (!g_worldReady || !IsGameMode() || IsMenuMode())) return;
@@ -4383,6 +4409,7 @@ std::string ControllerOnSave() {
 }
 
 void ControllerOnLoad(const std::string& savedCheckpointId) {
+    g_questTalk={};
     g_nativeRecent.clear();
     if(road.enabled)g_listenWanted=false;
     road={};
@@ -4404,6 +4431,7 @@ void ControllerOnLoad(const std::string& savedCheckpointId) {
 }
 
 void ControllerOnNewGame() {
+    g_questTalk={};
     if(road.enabled)g_listenWanted=false;
     road={};
     ResetIntro();

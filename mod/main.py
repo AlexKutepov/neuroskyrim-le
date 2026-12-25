@@ -1,6 +1,7 @@
 import os
 import skyrim_ru_scene as ru_scene
 import skyrim_ru_profiles as profiles_ru
+import skyrim_ru_quests as topics_ru
 import skyrim_ru_evidence as evidence_ru
 import skyrim_ru_loyalty as loyalty_ru
 import skyrim_ru_intrigue as office_ru
@@ -5900,7 +5901,7 @@ def process_request(api_key, model_name, payload):
         req_obj = json.loads(payload) if isinstance(payload, str) else payload
         cmd = req_obj.get("command") if isinstance(req_obj, dict) else None
         is_vision_chat = str(cmd or "").lower() in {"dialogue", "listen_to_conversation", "player_speak", "player_thoughts"}
-        if cmd in ["sync_environment", "ru_road_heard", "ru_story_heard", "ru_overheard", "record_event", "record_dialogue", "load_game", "quickload", "save_game", "save_checkpoint", "quicksave", "fork", "background_vision", "vision_observation", "ambient_bark", "ping", "test", "shutdown", "cancel_microphone_listen", "play_host_audio"]:
+        if cmd in ["sync_environment", "ru_topic_receipt", "ru_road_heard", "ru_story_heard", "ru_overheard", "record_event", "record_dialogue", "load_game", "quickload", "save_game", "save_checkpoint", "quicksave", "fork", "background_vision", "vision_observation", "ambient_bark", "ping", "test", "shutdown", "cancel_microphone_listen", "play_host_audio"]:
             is_interactive = False
         else:
             is_interactive = True
@@ -6054,6 +6055,9 @@ def _process_request_impl(api_key, model_name, payload):
             if parent_world_id or is_world_dir_populated(get_world_dir(world_id)):
                 _WORLDS_SET_UP.add(world_id)
             _POSE_NAMES_OK.add(world_id)
+    if command=='ru_topic_receipt':
+        ok=os.getenv('SKYRIMAI_DIALOGUE_TOKEN') and topics_ru.receipt(open_db,world_id,request_data)
+        return json.dumps({'status':'ok' if ok else 'ignored'})
     if command in ('dialogue','listen_to_conversation','radiant_conversation','describe_scene','ambient_bark') and os.getenv('SKYRIMAI_DIALOGUE_TOKEN'):
         profiles_ru.apply_name(open_db,world_id,request_data)
     _npc_mind_world(command, world_id, parent_world_id, request_data)  # npc-engine: per-save NPC state
@@ -6229,6 +6233,8 @@ def _process_request_impl(api_key, model_name, payload):
         return json.dumps({"status": "ok", "vision": observation.to_context()}, ensure_ascii=False)
 
     if command in ["load_game", "quickload", "sync_environment"]:
+        if os.getenv('SKYRIMAI_DIALOGUE_TOKEN') and isinstance(request_data.get('player_data'),dict):
+            topics_ru.reconcile(open_db,world_id,request_data['player_data'])
         if command in ["load_game", "quickload"]:
             if request_data.get("intro_notes") and os.getenv('SKYRIMAI_DIALOGUE_TOKEN'):
                 ru_scene.story_store(open_db,world_id,request_data["intro_notes"])
@@ -6352,6 +6358,8 @@ def _process_request_impl(api_key, model_name, payload):
     if command == "record_dialogue":
         if request_data.get('ru_native'):
             ru_scene.note_native(open_db,world_id,request_data)
+            if request_data.get('ru_choice'):
+                topics_ru.vanilla_choice(open_db,world_id,request_data)
             return json.dumps({"status":"ok"})
         npc_id = request_data.get("npc_id")
         npc_name = request_data.get("npc", "NPC")
@@ -6768,6 +6776,7 @@ Immediate Surroundings: {surroundings_str}
         scene_ru = bool(os.getenv('SKYRIMAI_DIALOGUE_TOKEN') and command == "dialogue" and not is_narrator and (not speaker.is_creature or speech_only))
         choices, scene_line = [], None
         quest_state = {}
+        native_topic = {}
         deal_state, proposal = {}, None
         temper_turn = {}
         evidence={}
@@ -6815,7 +6824,7 @@ Immediate Surroundings: {surroundings_str}
             if not guided_turn:
                 attitude=resident_ru.persona(speaker_live)+road_ru.perspective(open_db,world_id,speaker_live)+"\n"+attitude
             final_sys_prompt += ru_scene.direction() + "\n" + attitude
-            final_sys_prompt += profiles_ru.context(open_db,world_id,speaker_live)
+            final_sys_prompt += profiles_ru.context(open_db,world_id,speaker_live,prompt)
             if heard:
                 final_sys_prompt += "\n\n" + heard
             if speech_only:
@@ -6835,6 +6844,12 @@ Immediate Surroundings: {surroundings_str}
             deal_state, terms = ({}, "Свободный разговор. Действия недоступны.") if speech_only else pact.context(request_data, prompt)
             journal_notes, quest_state = journal_ru.describe(open_db,world_id,request_data,prompt,npc_id)
             if journal_notes:terms = journal_notes + "\n" + terms
+            if not (office_op or contract_turn or viewing or request_data.get("ambient_speech")):
+                native_topic=topics_ru.prepare(open_db,world_id,request_data,prompt,not speech_only)
+                if native_topic:
+                    terms=native_topic['notes']+"\n"+terms
+                if native_topic.get('matched'):
+                    final_sys_prompt+="\nТема из самой игры. Сейчас только разговор. Строго без тегов, сделок и новых заданий."
             if evidence.get('notes'):
                 terms=evidence['notes']+"\n"+terms
             turn_text = terms + "\n" + attitude + "\nСлова игрока или событие игры: " + turn_text
@@ -7199,6 +7214,9 @@ Immediate Surroundings: {surroundings_str}
             lua_cmds = [x for x in lua_cmds if not proposal and not office_op and not deal_state.get('op') and not request_data.get("deal_result")
                         and x.get("action") in ("organic_quest","complete_quest","create_note","heal","train_skill")]
             lua_cmds = [] if speech_only else journal_ru.validate(lua_cmds, quest_state)
+            if native_topic.get('matched'):
+                lua_cmds=[]
+                proposal=native_topic.get('proposal')
             if speech_only:proposal=None
             truce_action = None
         if requested_items:

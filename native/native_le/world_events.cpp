@@ -131,6 +131,12 @@ void DiffContainerOrBarter(bool isBarter) {
 
 // Resolve native subtitles independently of the first Sentient voice line.
 std::string g_lastVanillaLine;
+struct MenuChoice {
+    std::string speaker,words;
+    std::uint64_t until=0;
+    bool consumed=false;
+};
+MenuChoice clicked;
 std::uint64_t g_nextSubtitlePollMs = 0;
 std::uint64_t g_lastVanillaSeenAt = 0;
 struct SceneTrace {
@@ -186,6 +192,13 @@ void PollVanillaDialogue() {
     if (now < g_nextSubtitlePollMs) return;
     g_nextSubtitlePollMs = now + 120;
     ObserveSceneSpeech(now);
+    if(IsMenuOpenKind(MenuKind::Dialogue)){
+        std::string who,words;
+        const int state=EngineReadClickedTopic(who,words);
+        if(state==1 || state<0)clicked={};
+        if(state==2 && (clicked.speaker!=who || clicked.words!=words))
+            clicked={who,words,now+12000,false};
+    } else clicked={};
     std::string speakerName, line;
     if (!EngineReadHudSubtitle(speakerName, line)) {
         // Ambient NPC subtitles are shown without the Dialogue Menu.  Clear the
@@ -199,8 +212,9 @@ void PollVanillaDialogue() {
     auto colon = line.find(':');
     auto newline=line.find_first_of("\r\n");
     if (newline!=std::string::npos && newline<colon && newline<45) colon=newline;
-    const bool labeled = colon != std::string::npos && colon > 0 && colon < 90;
-    if (labeled) {
+    const bool inMenu=!speakerName.empty() && IsMenuOpenKind(MenuKind::Dialogue);
+    const bool labeled = inMenu || (colon != std::string::npos && colon > 0 && colon < 90);
+    if (labeled && !inMenu) {
         speakerName = line.substr(0, colon);
         line.erase(0, colon + 1);
     }
@@ -235,7 +249,7 @@ void PollVanillaDialogue() {
         found = cross && IsLivingActor(cross) && Describe(cross, who) && SamePlace(cross, player);
     }
     if (!found) return;
-    if (labeled && g_sink.label) {
+    if (labeled && !inMenu && g_sink.label) {
         const std::string display = g_sink.label(who);
         if (!display.empty() && display != speakerName)
             RelabelVanillaSubtitle(original, display + original.substr(colon));
@@ -248,6 +262,10 @@ void PollVanillaDialogue() {
     dm.speakerBaseId = who.baseId;
     dm.speakerName = who.name.empty() ? speakerName : who.name;
     dm.prompt = "Dialogue";
+    if(inMenu && !clicked.consumed && clicked.speaker==speakerName && now<clicked.until){
+        dm.prompt=clicked.words;
+        clicked.consumed=true;
+    }
     dm.response = line;
     if (g_sink.recordDialogue) g_sink.recordDialogue(dm);
     Log("RU native: captured ref=%08X bytes=%u",dm.speakerRefId,unsigned(line.size()));
@@ -454,6 +472,7 @@ void WorldEventsInit(const WorldEventSink& sink) { g_sink = sink; }
 void WorldEventsReset() {
     traces.clear();nextTrace=0;
     g_lastVanillaLine.clear();g_nextSubtitlePollMs=0;g_lastVanillaSeenAt=0;
+    clicked={};
     fights.clear();
     pendingLosses.clear();
     g_lastCell = nullptr;

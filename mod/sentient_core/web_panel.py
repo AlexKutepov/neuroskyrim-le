@@ -1086,7 +1086,9 @@ class ControlPanelBackend:
         character = self.get_character(wid)
         organic = self._read_json_file(self.worlds_dir / wid / "organic_quests.json")
         organic = [q for q in organic if isinstance(q, dict)] if isinstance(organic, list) else []
-        return {"world_id": wid, "journal": character.get("active_quests") or [], "organic": organic}
+        from skyrim_ru_quests import panel
+        return {"world_id": wid, "journal": character.get("active_quests") or [], "organic": organic,
+                "topics": panel(self.worlds_dir / wid / PROFILE.db_filename)}
 
     def update_quest_status(self, world_id: str, quest_id: str, status: str) -> dict[str, Any]:
         """Mark a Sentient (organic) quest active / completed / failed / abandoned from the panel."""

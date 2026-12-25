@@ -1725,6 +1725,26 @@ std::string PlayerDataJson() {
     return j + "}";
 }
 
+std::uint32_t NativeQuestId(std::uint32_t base) {
+    switch(base){
+    case 0x13BAF: case 0x13BA9: return 0x934F9;
+    case 0x13BAA: return 0x7105B;
+    case 0x13BAB: return 0xCA439;
+    case 0x13BA8: return 0x94E3C;
+    case 0x1347A: return 0x39645;
+    default: return 0;
+    }
+}
+int EngineNativeQuestStage(std::uint32_t quest) {
+    if(!quest || !g_okQuestStage || !g_okQuestCompleted)return -1;
+    try {
+        auto* q=LookupForm(quest);
+        if(!q || FormTypeOf(q)!=kFormType_Quest)return -1;
+        if(reinterpret_cast<PapyrusQuestBoolFn>(addr::kPapyrusQuestIsCompleted)(nullptr,0,q))return 65536;
+        return reinterpret_cast<PapyrusQuestIntFn>(addr::kPapyrusQuestGetStageId)(nullptr,0,q);
+    } catch (...) {return -1;}
+}
+
 std::string TargetDataJson(const ActorInfo& a) {
     std::string dummy;
     std::string facs = a.ref ? ReadFactionsJson(a.ref, false, dummy) : "[]";
@@ -1746,6 +1766,7 @@ std::string TargetDataJson(const ActorInfo& a) {
                     ",\"in_combat\":" + (InCombat(a.ref)?"true":"false") +
                     ",\"pact_ready\":true,\"travel\":" + JsonStr(TravelStatus(a)) +
                     ",\"ru_bed\":" + (CanGuideRoom(a)?"true":"false") +
+                    ",\"ru_task_stage\":" + std::to_string(EngineNativeQuestStage(NativeQuestId(a.baseId))) +
                     ",\"ru_contract\":" + JsonStr(RecruitRole(a)) + CompanyState(a) + OfficeState(a) +
                     ",\"hold_bounty\":" + std::to_string(debt) + ",\"hold_guard\":" + (hold ? "true":"false") +
                     ",\"isTeammate\":" + (a.teammate ? "true" : "false") +
@@ -3457,6 +3478,84 @@ void RelabelVanillaSubtitle(const std::string& expected, const std::string& repl
     } catch (...) {}
 }
 
+// In vanilla LE a highlighted row is not a decision. TOPIC_CLICKED is set
+// by onSelectionClick before the game starts the response.
+int EngineReadClickedTopic(std::string& name,std::string& choice) {
+    try {
+        auto* movie=static_cast<GFxMovieViewLE*>(FindOpenMenuMovieView("Dialogue Menu"));
+        if(!movie)return -1;
+        for(const std::string root:{"_root.DialogueMenu_mc.","_root.DialogueMenuObj.","_root."}){
+            GFxValueLE state{};
+            if(!movie->GetVariable(&state,(root+"eMenuState").c_str()) || (state.type&0x8F)!=3)continue;
+            if(state.data.number==1)return 1;
+            if(state.data.number!=2)return 0;
+            std::string who,words;
+            if(ReadHudString(movie,(root+"SpeakerName.text").c_str(),who) && !who.empty() &&
+               ReadHudString(movie,(root+"TopicList.selectedEntry.text").c_str(),words) &&
+               !words.empty() && words.size()<512 && words.find('<')==std::string::npos){
+                name=HudAnsi(who);choice=HudAnsi(words);
+                return 2;
+            }
+        }
+    } catch (...) {}
+    return -1;
+}
+
+// Use the original list handler, never the quest VM or a guessed entry number.
+// Return 0 while the list is not ready, -1 to hand control back to the player,
+// 1 for the opening, 2 for the voluntary response (also if already open).
+int EngineChooseQuestTopic(const std::string& speaker,const std::string& first,const std::string& last) {
+    try {
+        auto* movie=static_cast<GFxMovieViewLE*>(FindOpenMenuMovieView("Dialogue Menu"));
+        if (!movie || speaker.empty())return 0;
+        auto number=[&](const std::string& path){
+            GFxValueLE v{};
+            if(!movie->GetVariable(&v,path.c_str()) || (v.type&0x8F)!=3)return -1;
+            double n=v.data.number;
+            return n>=0 && n<=65535 && int(n)==n ? int(n) : -1;
+        };
+        auto caption=[&](const std::string& path){
+            std::string s;
+            if(!ReadHudString(movie,path.c_str(),s))return std::string();
+            return HudAnsi(s);
+        };
+        for(const std::string root:{"_root.DialogueMenu_mc.","_root.DialogueMenuObj.","_root."}){
+            if(number(root+"eMenuState")!=1 && number(root+"menuState")!=1)continue;
+            const auto name=caption(root+"SpeakerName.text");
+            if(name.empty())continue;
+            if(name!=HudAnsi(speaker))return -1;
+            for(const auto list:{root+"TopicList.",root+"TopicListHolder.List_mc."}){
+                for(const auto entries:{list+"EntriesA.",list+"entryList."}){
+                    const int count=number(entries+"length");
+                    if(count<1 || count>64)continue;
+                    int match=-1,step=0,topic=-1;
+                    std::string expected;
+                    for(int i=0;i<count;++i){
+                        const auto row=entries+std::to_string(i)+".";
+                        const auto text=caption(row+"text");
+                        if(text.empty())return 0;
+                        if(text!=HudAnsi(first) && text!=HudAnsi(last))continue;
+                        if(match!=-1)return -1;
+                        match=i;
+                        step=text==HudAnsi(first) ? 1 : 2;
+                        topic=number(row+"topicIndex");
+                        expected=text;
+                    }
+                    if(match<0 || topic<0)return 0;
+                    GFxValueLE val{};
+                    val.type=3;val.data.number=match;
+                    movie->SetVariable((list+"selectedIndex").c_str(),&val,0);
+                    if(number(list+"selectedIndex")!=match || caption(list+"selectedEntry.text")!=expected ||
+                       number(list+"selectedEntry.topicIndex")!=topic)return -1;
+                    if(!movie->Invoke((root+"onSelectionClick").c_str(),nullptr,static_cast<GFxValueLE*>(nullptr),0U))return -1;
+                    return step;
+                }
+            }
+        }
+        return 0;
+    } catch (...) { return -1; }
+}
+
 bool EngineReadHudSubtitle(std::string& speaker, std::string& text) {
     speaker.clear();
     text.clear();
@@ -3468,7 +3567,11 @@ bool EngineReadHudSubtitle(std::string& speaker, std::string& text) {
             if(dialog && ReadHudString(dialog,"_root.DialogueMenu_mc.SubtitleText.text",value) &&
                 !value.empty() && value.size()<=2048 && value.find('<')==std::string::npos && value!="..."){
                 text=HudAnsi(value);
-                if (text!=HudAnsi(g_lastSentientSubtitle) && text!="\x85")return true;
+                if (text!=HudAnsi(g_lastSentientSubtitle) && text!="\x85"){
+                    if(ReadHudString(dialog,"_root.DialogueMenu_mc.SpeakerName.text",value) &&
+                       !value.empty() && value.size()<180)speaker=HudAnsi(value);
+                    return true;
+                }
                 text.clear();
             }
         }

@@ -133,7 +133,7 @@ def native(db,world,data):
             if data.get('ru_trace'):
                 _recover(c,data,actor,ears)
             elif data.get('reply'):
-                _insert(c,'native',actor,place(data),'',data['reply'],ears)
+                _insert(c,'native',actor,place(data),data.get('ru_choice') or '',data['reply'],ears)
     except (OSError,sqlite3.Error,ValueError) as e:
         print('[RU profiles] native',type(e).__name__)
 
@@ -168,7 +168,26 @@ def apply_name(db,world,data):
         pass
 
 
-def context(db,world,actor):
+def recalled(rows,prompt):
+    """Keep the latest exchange and a matching older exchange in chronological order."""
+    def keys(text):
+        stems={w[:5] for w in re.findall(r'[а-я]{4,}|\d+',text.lower().replace('ё','е'))}
+        if 'десят' in stems:stems.add('10')
+        return stems-{'тебя','тебе','меня','такое','потом','сказа','когда','сейча','говор','здесь','приве','помни','тольк'}
+    query=keys(str(prompt))
+    chosen=set()
+    if query and len(rows)>7:
+        score,i=max((sum(1 if k.isdigit() else 2 for k in query & keys(' '.join(row[1:]))),-n)
+                    for n,row in enumerate(rows))
+        if score and -i>=5:
+            chosen.update(range(-i-1,min(len(rows),-i+2)))
+    for i in range(len(rows)):
+        if len(chosen)>=7:break
+        chosen.add(i)
+    return [rows[i] for i in sorted(chosen)]
+
+
+def context(db,world,actor,prompt=''):
     who,base=ref(actor),identity(actor)
     if not who:
         return ''
@@ -186,11 +205,12 @@ def context(db,world,actor):
                 notes.append('Авторская роль игрока. '+_voice(p)+' Это фон для поведения. Незнакомые тебе подробности не разглашай.')
             if _voice(npc):
                 notes.append('Твой образ по замыслу игрока. '+_voice(npc)+' Он важнее общего описания профессии.')
-            spoken=c.execute('''SELECT ref,name,words FROM ru_witness w JOIN ru_moments m ON m.id=w.moment
-                WHERE w.actor=? AND m.kind IN ('native','correction') ORDER BY m.id DESC LIMIT 20''',(who,)).fetchall()
+            spoken=c.execute('''SELECT ref,name,words,COALESCE(player,'') FROM ru_witness w JOIN ru_moments m ON m.id=w.moment
+                WHERE w.actor=? AND m.kind IN ('native','correction') ORDER BY m.id DESC LIMIT 120''',(who,)).fetchall()
             lines=[]
-            for speaker,name,words in spoken:
+            for speaker,name,words,choice in recalled(spoken,prompt):
                 line=('Ты' if speaker==who else name)+' — '+clean(words,225)
+                if choice:line='Игрок — '+clean(choice,160)+'\n'+line
                 if line not in lines:
                     lines.append(line)
                 if len(lines)>=7:break
@@ -291,8 +311,8 @@ def page(c, env, query='', key='player'):
             rows=c.execute('SELECT '+fields+' FROM ru_moments m WHERE m.base=? ORDER BY m.id DESC LIMIT 70',(base,))
         memory=set()
         for i,k,r,n,location,words,line in rows:
-            if k=='native' and (r,line) in memory:continue
-            if k=='native':memory.add((r,line))
+            if k=='native' and (r,words,line) in memory:continue
+            if k=='native':memory.add((r,words,line))
             logs.append(dict(kind=k,name=n,location=location,player=words,line=line,direct=not local or r==who))
     previous=[]
     if who and 'ru_hearing' in tables:

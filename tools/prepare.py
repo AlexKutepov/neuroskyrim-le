@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build import ROOT, OUT, check_pe
 from index_game import build_indexes
 from scene_index import build_scenes
+from quest_topics import build_routes
 
 SOURCES = json.loads((ROOT / "tools/sources.json").read_text("utf-8"))
 DEST = ROOT / "out/Skyrim"
@@ -107,6 +108,7 @@ def assemble(game, deps, stage, private=False):
     put(ROOT/"NOTICE.md", launcher/"NOTICE.md")
     build_indexes(game, stage)
     build_scenes(game, stage)
+    build_routes(game, stage)
     for must in ("Data/Sentient.esp", "Data/SEQ/Sentient.seq", "main.py", "game_lore.py",
                  "sentient_game_profile.py", "voice_core/__init__.py", "sentient_core/__init__.py",
                  "fallout3_adapters/normalization.py", "sentient_data/esm_npc_voices.json", "SentientRU/Play.cmd",

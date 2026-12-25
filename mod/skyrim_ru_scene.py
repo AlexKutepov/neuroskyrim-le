@@ -300,7 +300,7 @@ def story_reply(db,world,data,complete,voice,quest_context):
     system+='\n'+persona(a)+'\nСюжетная сцена имеет приоритет. Никаких обещаний действий.'
     if not data.get('intro'):
         import skyrim_ru_profiles as profiles
-        system+=profiles.context(db,world,a)
+        system+=profiles.context(db,world,a,words)
         from skyrim_ru_evidence import observe
         extra=observe(data,words)
         if extra['notes']:system+='\n'+extra['notes']+' Никаких действий во время сцены.'

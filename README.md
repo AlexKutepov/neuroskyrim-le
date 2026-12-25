@@ -15,6 +15,7 @@ Russian voice conversations for classic Skyrim. Ask a guard for a price, hire a 
 | --- | --- |
 | Микрофон, распознавание пауз, озвучка ответов и подавление эха | Microphone input, thinking pauses, voiced replies and echo filtering |
 | Память встреч, характер, доверие и реакция свидетелей | Remembered encounters, personality, trust and witnesses |
+| [Пять штатных заданий через голосовой диалог](docs/ru.md#quests) и история выбранных ответов | [Five vanilla quests through voice dialogue](docs/en.md#quests) and a record of chosen responses |
 | Показ предметов, подарки, торг и подтверждение обмена | Show items, give gifts, negotiate prices and confirm exchanges |
 | До трёх личных спутников, своя группа и разговоры в пути | Up to three personal companions, a separate crew and travel chatter |
 | Комментарии по ходу сюжета с ограничением действий в сценах | Story-aware comments with restricted actions during scripted scenes |

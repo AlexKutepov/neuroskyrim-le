@@ -93,6 +93,26 @@ For a longer turn, start with “Слушай до конца” (Hear me out). 
 
 An NPC can refuse. A spoken promise alone does not confirm an inventory or status change. The introduction and protected story scenes restrict actions. Replies can be text-only while vanilla speech is playing. Characters can discuss quest context without necessarily changing quest stages.
 
+<a id="quests"></a>
+### Discussing a vanilla quest
+
+Enable dialogue and general subtitles. The mod records observed game lines and pairs a confirmed player choice with the following reply when the two can be matched. Questions can bring back older exchanges from the last 120 vanilla lines that the character witnessed. Events the mod missed may be absent.
+
+Stand close to the NPC, aim at them and speak in Russian with **F7**. The Russian base game has six supported dialogue paths covering five quests. Paraphrases can work too.
+
+| NPC | Example in Russian | Topic |
+| --- | --- | --- |
+| Lars Battle-Born | Брейт у тебя десять септимов требует? | Braith demanding money |
+| Braith, after agreeing to help Lars | Оставь Ларса в покое. | Choose how to persuade her yourself |
+| Amren | О чём вы спорили с женой? | The family sword |
+| Ysolda | Зачем тебе бивень мамонта? | The mammoth tusk |
+| Andurs | Ты потерял амулет? | The missing amulet |
+| Lucan Valerius | У вас украли золотой коготь? | The Golden Claw |
+
+Read the proposed line. **Y** authorizes the dialogue path including the displayed promise. **N** leaves the topic as discussed. If the menu stays closed, press **E** on the same actor. The plugin checks the speaker, quest stage and exact visible option. If the option is missing or the menu is incompatible, continue manually. Skyrim checks prerequisites and runs its own scripts. The plugin never forces a stage.
+
+The [quest panel](http://127.0.0.1:50008/#quests) distinguishes discussion, choice and game confirmation. Check the Skyrim journal for the actual objective. Other quests can be discussed using known context and still require manual dialogue. Rebuild as described in section 2 when upgrading. The local `ru_local_topics.json` index comes from your game files and should remain private.
+
 ## 6. Troubleshooting and rollback
 
 | Symptom | What to check |

@@ -136,6 +136,9 @@ bool EngineActorById(std::uint32_t id, ActorInfo& out);
 // so the Skyrim LE adapter does not implement it.
 bool EngineInInn();
 bool EngineInVanillaScene(std::uint32_t refId);
+std::uint32_t NativeQuestId(std::uint32_t base);
+int EngineNativeQuestStage(std::uint32_t quest);
+int EngineChooseQuestTopic(const std::string& speaker,const std::string& first,const std::string& last);
 std::uint32_t EngineDialogueScene(const ActorInfo& actor);
 // True while the engine is still voicing a dialogue line for this actor; the next native Say
 // waits for it, because the engine ignores a Say that arrives while the actor is still talking.
@@ -201,6 +204,7 @@ bool EngineSetHudSubtitle(const std::string& speaker, const std::string& text);
 // runtime first: right after Sentient shows its own subtitle the read must return exactly that text, otherwise
 // vanilla dialogue capture stays off (logged once).
 bool EngineReadHudSubtitle(std::string& speaker, std::string& text);
+int EngineReadClickedTopic(std::string& name,std::string& choice);
 
 // One vanilla line an NPC says in the game's own dialogue (recorded into Sentient memory).
 struct DialogMenuLine {
