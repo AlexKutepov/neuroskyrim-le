@@ -2046,7 +2046,14 @@ class WebControlPanelServer:
                 qs = parse_qs(parsed.query)
 
                 try:
-                    if path == "/":
+                    if path == "/" and "classic" not in qs and Path(__file__).with_name("ru_panel.html").exists():
+                        self._send_html(Path(__file__).with_name("ru_panel.html").read_text(encoding="utf-8"))
+                    elif path == "/api/ru/profile":
+                        import skyrim_ru_profiles as profiles
+                        self._send_json(profiles.panel(backend,PROFILE.db_filename,
+                            (qs.get("world_id") or [""])[0],(qs.get("person") or ["player"])[0],
+                            (qs.get("q") or [""])[0]))
+                    elif path == "/":
                         self._send_html(_dashboard_html())
                     elif path.startswith("/asset/"):
                         png = backend.assets.png(unquote(path[len("/asset/"):]))
@@ -2123,7 +2130,13 @@ class WebControlPanelServer:
                 path = parsed.path.rstrip("/")
                 try:
                     body = self._read_json()
-                    if path == "/api/timelines/restore":
+                    if path == "/api/ru/profile":
+                        if self.headers.get("X-Skyrim-Panel") != "1" or not body.get("world_id"):
+                            raise ValueError("Открой карточку в панели игры.")
+                        import skyrim_ru_profiles as profiles
+                        self._send_json(profiles.panel(backend,PROFILE.db_filename,str(body["world_id"]),
+                            str(body.get("person") or ""),changes=body))
+                    elif path == "/api/timelines/restore":
                         res = backend.restore_timeline_branch(
                             world_id=str(body.get("world_id") or ""),
                             checkpoint_name=str(body.get("checkpoint_name") or ""),

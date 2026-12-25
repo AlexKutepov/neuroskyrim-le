@@ -1,5 +1,6 @@
 import os
 import skyrim_ru_scene as ru_scene
+import skyrim_ru_profiles as profiles_ru
 import skyrim_ru_evidence as evidence_ru
 import skyrim_ru_loyalty as loyalty_ru
 import skyrim_ru_intrigue as office_ru
@@ -6053,6 +6054,8 @@ def _process_request_impl(api_key, model_name, payload):
             if parent_world_id or is_world_dir_populated(get_world_dir(world_id)):
                 _WORLDS_SET_UP.add(world_id)
             _POSE_NAMES_OK.add(world_id)
+    if command in ('dialogue','listen_to_conversation','radiant_conversation','describe_scene','ambient_bark') and os.getenv('SKYRIMAI_DIALOGUE_TOKEN'):
+        profiles_ru.apply_name(open_db,world_id,request_data)
     _npc_mind_world(command, world_id, parent_world_id, request_data)  # npc-engine: per-save NPC state
     custom_sys_prompt = request_data.get("system_prompt", "")
 
@@ -6812,6 +6815,7 @@ Immediate Surroundings: {surroundings_str}
             if not guided_turn:
                 attitude=resident_ru.persona(speaker_live)+road_ru.perspective(open_db,world_id,speaker_live)+"\n"+attitude
             final_sys_prompt += ru_scene.direction() + "\n" + attitude
+            final_sys_prompt += profiles_ru.context(open_db,world_id,speaker_live)
             if heard:
                 final_sys_prompt += "\n\n" + heard
             if speech_only:
@@ -7409,6 +7413,8 @@ Immediate Surroundings: {surroundings_str}
                 if reply:loyalty_ru.conduct(open_db,world_id,request_data,temper_turn,evidence.get('offense',0))
             ru_scene.remember_direct(open_db,world_id,request_data,"" if is_system_prompt else prompt,
                                      display_name,reply,companion_line)
+            if not is_system_prompt and not turn.greeting:
+                profiles_ru.log_turn(open_db,world_id,request_data,prompt,reply)
         # Post-dialogue background compression & DM action logging
         # Running this asynchronously prevents blocking the player UI while compression prompts execute!
         def _bg_post_process():

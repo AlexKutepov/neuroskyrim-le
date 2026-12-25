@@ -133,11 +133,59 @@ void DiffContainerOrBarter(bool isBarter) {
 std::string g_lastVanillaLine;
 std::uint64_t g_nextSubtitlePollMs = 0;
 std::uint64_t g_lastVanillaSeenAt = 0;
+struct SceneTrace {
+    std::uint64_t started=0,seen=0;
+    std::uint32_t last=0, step=0;
+};
+std::map<std::uint32_t,SceneTrace> traces;
+std::uint64_t nextTrace=0;
+
+// Observe real engine speech edges. Never ask an actor to stop a scene.
+void ObserveSceneSpeech(std::uint64_t now) {
+    if (now<nextTrace || !g_sink.recordDialogue || IsMenuMode()) return;
+    nextTrace=now+290;
+    std::erase_if(traces,[&](auto& kv){return now-kv.second.seen>11000;});
+    std::map<std::uint32_t,ActorInfo> speaking;
+    for (const auto& actor:NearbyActors(1150.f,20)) {
+        if (!actor.ref || actor.dead || !SamePlace(actor.ref,Player()) || !Talking(actor.ref)) continue;
+        auto id=EngineDialogueScene(actor);
+        if (!id || id>0xFFFFFF) continue;
+        if (speaking.count(id)) speaking[id]={}; else speaking[id]=actor;
+    }
+    for (const auto& [id,actor]:speaking) {
+        if (!actor.refId) continue;
+        auto& state=traces[id];
+        state.seen=now;
+        if (state.last==actor.refId) continue;
+        if (!state.started) state.started=now;
+        state.last=actor.refId;
+        DialogMenuLine d;
+        d.speakerRefId=actor.refId; d.speakerBaseId=actor.baseId; d.speakerName=actor.name;
+        d.trace=state.started; d.sceneId=id; d.step=++state.step;
+        g_sink.recordDialogue(d);
+        Log("RU native scene=%08X actor=%08X step=%u",id,actor.refId,d.step);
+    }
+}
+
+std::string SubtitleLabel(std::string s) {
+    const auto space=[](unsigned char ch){return ch<=32 || ch==160;};
+    while(!s.empty() && space(s.front()))s.erase(s.begin());
+    while(!s.empty() && space(s.back()))s.pop_back();
+    for(char& c:s) {
+        unsigned char ch=c;
+        if(ch>=192 && ch<=223)c=static_cast<char>(ch+32);
+        else if(ch==168 || ch==184)c=static_cast<char>(229);
+        else if(ch>='A' && ch<='Z')c=static_cast<char>(ch+32);
+        else if(space(ch))c=' ';
+    }
+    return s;
+}
 
 void PollVanillaDialogue() {
     const std::uint64_t now = NowMs();
     if (now < g_nextSubtitlePollMs) return;
     g_nextSubtitlePollMs = now + 120;
+    ObserveSceneSpeech(now);
     std::string speakerName, line;
     if (!EngineReadHudSubtitle(speakerName, line)) {
         // Ambient NPC subtitles are shown without the Dialogue Menu.  Clear the
@@ -148,7 +196,9 @@ void PollVanillaDialogue() {
     }
     g_lastVanillaSeenAt = now;
     const std::string original = line;
-    const auto colon = line.find(':');
+    auto colon = line.find(':');
+    auto newline=line.find_first_of("\r\n");
+    if (newline!=std::string::npos && newline<colon && newline<45) colon=newline;
     const bool labeled = colon != std::string::npos && colon > 0 && colon < 90;
     if (labeled) {
         speakerName = line.substr(0, colon);
@@ -166,7 +216,8 @@ void PollVanillaDialogue() {
     for (const auto& candidate : NearbyActors(2200.0f, 64)) {
         if (!candidate.ref || candidate.dead || !SamePlace(candidate.ref, player)) continue;
         if (labeled) {
-            if (candidate.name!=speakerName && (!g_sink.label || g_sink.label(candidate)!=speakerName)) continue;
+            const auto label=SubtitleLabel(speakerName);
+            if (SubtitleLabel(candidate.name)!=label && (!g_sink.label || SubtitleLabel(g_sink.label(candidate))!=label)) continue;
             exact=candidate;
             ++exactCount;
         }
@@ -195,7 +246,7 @@ void PollVanillaDialogue() {
     DialogMenuLine dm;
     dm.speakerRefId = who.refId;
     dm.speakerBaseId = who.baseId;
-    dm.speakerName = speakerName.empty() ? who.name : speakerName;
+    dm.speakerName = who.name.empty() ? speakerName : who.name;
     dm.prompt = "Dialogue";
     dm.response = line;
     if (g_sink.recordDialogue) g_sink.recordDialogue(dm);
@@ -401,6 +452,7 @@ void WorldSpeechTick() {
 void WorldEventsInit(const WorldEventSink& sink) { g_sink = sink; }
 
 void WorldEventsReset() {
+    traces.clear();nextTrace=0;
     g_lastVanillaLine.clear();g_nextSubtitlePollMs=0;g_lastVanillaSeenAt=0;
     fights.clear();
     pendingLosses.clear();

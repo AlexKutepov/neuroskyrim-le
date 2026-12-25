@@ -109,6 +109,8 @@ def remember(db,world,ids,words,spoken_by=''):
     except Exception as exc:print('[Scene RU] memory:',type(exc).__name__)
 
 def note_native(db,world,data):
+    import skyrim_ru_profiles as profiles
+    profiles.native(db,world,data)
     name=clean(data.get('npc'),48)
     text=clean(data.get('reply'),350)
     who=ref(data)
@@ -128,6 +130,9 @@ def group_notes(db,world,cast):
             for a in cast:
                 if not isinstance(a,dict):continue
                 from skyrim_ru_resident import short_style
+                from skyrim_ru_profiles import group_role
+                role=group_role(c,a)
+                if role:notes.append(role)
                 style=short_style(a)
                 if style:notes.append(clean(a.get('name'))+'.'+style)
                 recent=_recall(c,ref(a),2)
@@ -252,7 +257,11 @@ def _story_note(item):
 def story_store(db,world,items):
     for item in (items or [])[-8:]:
         ids,words=_story_note(item)
-        if ids and words:remember(db,world,ids,words)
+        if ids and words:
+            remember(db,world,ids,words)
+            if item.get('instance_id'):
+                import skyrim_ru_profiles as profiles
+                profiles.log_turn(db,world,item,item.get('words'),item.get('line'),'story',ids)
 
 def story_reply(db,world,data,complete,voice,quest_context):
     a=data.get('target_data') or {}
@@ -290,6 +299,8 @@ def story_reply(db,world,data,complete,voice,quest_context):
     from skyrim_ru_resident import persona
     system+='\n'+persona(a)+'\nСюжетная сцена имеет приоритет. Никаких обещаний действий.'
     if not data.get('intro'):
+        import skyrim_ru_profiles as profiles
+        system+=profiles.context(db,world,a)
         from skyrim_ru_evidence import observe
         extra=observe(data,words)
         if extra['notes']:system+='\n'+extra['notes']+' Никаких действий во время сцены.'

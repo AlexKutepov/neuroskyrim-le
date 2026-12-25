@@ -123,7 +123,9 @@ def services(game,parts,logs,*,on_boot=None):
             on_boot()
         wait_for(lambda:marker.is_file() and json.loads(marker.read_text(encoding='utf-8'))['pid']==daemon.pid,420,'Sentient не вышел на связь.',proc=daemon)
         print('Диалоги Codex готовы. F7 — говорить, F6 — собеседник, F8 — беседы жителей при выключенном микрофоне.',flush=True)
-        print('Характер, брань и длина паузы: http://127.0.0.1:50008/#settings',flush=True)
+        print('Имя и история героя — http://127.0.0.1:50008/#character',flush=True)
+        print('Жители и их память — http://127.0.0.1:50008/#people',flush=True)
+        print('Характер, брань и длина паузы — http://127.0.0.1:50008/#settings',flush=True)
         yield daemon
     finally:
         try:

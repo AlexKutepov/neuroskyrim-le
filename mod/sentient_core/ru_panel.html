@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>НейроСкайрим · Истории Скайрима</title>
+<style>
+:root{color-scheme:dark;--paper:#e9e9df;--ink:#b8c5c6;--gold:#e4c487;--edge:#354247;--p:#152126}
+*{box-sizing:border-box}body{margin:0;background:#0d161a;color:var(--paper);font:16px/1.53 "Segoe UI",sans-serif}
+button,input,textarea,select{color:inherit;font:inherit;border:1px solid #53656c;border-radius:4px;padding:.54rem .8rem;background:#0d171c}
+textarea,select,input{width:100%;margin-top:.32rem}textarea{resize:vertical;min-height:84px;display:block}
+button,a{cursor:pointer}a{color:var(--gold)}button:hover,nav a:hover,.chosen{background:#263638;color:white;border-color:var(--gold)}
+button:disabled{opacity:.5;cursor:default}input:focus,textarea:focus,select:focus,button:focus-visible,a:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+header{border-bottom:1px solid var(--edge);background:#101b20}header>div,main,footer{max-width:1220px;margin:auto;padding:0 4%}
+header>div,.row,nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header>div{justify-content:space-between}.logo{font:23px Georgia,serif;letter-spacing:1.5px;display:flex;align-items:center;gap:10px;padding-block:12px}
+.logo img{height:36px;width:33px;object-fit:contain;filter:sepia(.4)}nav{gap:4px}nav a{text-decoration:none;padding:20px 11px;color:var(--ink);border-bottom:2px solid transparent}
+nav a.active{color:var(--gold);border-color:var(--gold)}
+.hero{padding:30px 32px;background:linear-gradient(90deg,#182729 3%,#112227ef 38%,#14232a80),url('/asset/hero/nebula') center 44%/cover;border:1px solid var(--edge);margin:26px 0 20px}
+h1,h2,h3{font:normal 30px/1.16 Georgia,serif;margin:0 0 .6em;overflow-wrap:anywhere}h1{font-size:clamp(28px,4vw,44px);margin:6px 0 10px}
+h3{font-size:22px}.eyebrow,small,.fine{color:var(--ink);font-size:14px}.eyebrow{letter-spacing:2px;text-transform:uppercase;font-size:12px;color:var(--gold);font-weight:600}
+p{margin:.5em 0;overflow-wrap:anywhere}.hero p{max-width:680px;color:#d0dadd}
+.grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:18px;align-items:start}
+.grid.cast{grid-template-columns:minmax(240px,1fr) minmax(0,2fr)}
+section,aside{min-width:0}article{padding:22px;background:var(--p);border:1px solid var(--edge);margin-bottom:16px;border-radius:5px}
+label{display:block;color:#d8e0de;margin:16px 0}label small{display:block;margin-top:6px}label input,label textarea,label select{color:#f3f2e8}
+.action{background:var(--gold);color:#152126;border:1px solid var(--gold);font-weight:600}
+button.person{display:block;text-align:left;width:100%;margin:7px 0;overflow-wrap:anywhere}button.person small{display:block;font-size:12px;letter-spacing:.8px}
+.roster{max-height:67vh;overflow:auto;padding-right:6px}.row input{flex:1;min-width:110px}.row{gap:9px}
+.line{padding:14px 0;border-top:1px solid var(--edge);overflow-wrap:anywhere}.line:first-of-type{border-top:none}
+.gold,.line b{color:var(--gold)}.entry{border-left:2px solid #b59764;padding-left:13px;margin:12px 0}
+output{color:#9edcb4;overflow-wrap:anywhere}output.error,.warn{color:#ffb6a0}details{margin-top:16px}summary{cursor:pointer;color:var(--gold)}
+.tag{display:inline-block;background:#223239;padding:3px 9px;border-radius:3px;margin:4px 5px 3px 0}
+footer{padding-block:26px;color:var(--ink);border-top:1px solid var(--edge);margin-top:28px}
+@media(max-width:850px){.grid,.grid.cast{grid-template-columns:1fr}header>div{gap:0}nav a{padding:8px}nav{padding-bottom:10px}.roster{max-height:230px}.hero,article{padding:17px}.hero{margin:14px 0}}
+</style></head>
+<body>
+<header><div><div class="logo"><svg width="32" height="42" viewBox="0 0 32 42" aria-hidden="true" fill="none" stroke="#e4c487" stroke-width="1.5"><path d="M16 2 30 21 16 40 2 21Z M7 22 16 9 25 22 20 20 16 31 12 20Z"/><path d="M16 9V2m0 29v9"/></svg>НейроСкайрим</div>
+<nav aria-label="Разделы"><a href="#character">Мой герой</a><a href="#people">Жители</a><a href="#history">История</a><a href="#quests">Задания</a><a href="#inventory">Вещи</a><a href="#settings">Настройки</a></nav></div></header>
+<main id="root" aria-live="polite"><p>Загружаю записи…</p></main>
+<footer><div class="row"><a href="/?classic=1#overview">Полная панель Sentient</a> · <a href="/?classic=1#map">Карта</a> · <a href="/?classic=1#saves">Сохранения</a> · <a href="/?classic=1#system">Диагностика</a></div>
+<p class="fine">F7 — микрофон · F6 — собеседник · F8 — разговоры спутников при выключенном микрофоне</p></footer>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
+let ticket=0, selected='', query='', view='', dirty=false, world='';
+async function api(url,data) {
+ const opts=data?{method:'POST',headers:{'Content-Type':'application/json','X-Skyrim-Panel':'1'},body:JSON.stringify(data)}:{cache:'no-store'};
+ const res=await fetch('/api/'+url,opts);
+ const d=await res.json();
+ if(!res.ok)throw Error(d.error||'Служба недоступна');
+ return d;
+}
+function hero(title,sub,top='Скайрим · Легендарное издание') {
+ return '<div class="hero"><div class="eyebrow">'+esc(top)+'</div><h1>'+esc(title)+'</h1><p>'+esc(sub)+'</p></div>';
+}
+const card=(title,s)=>'<article><h3>'+esc(title)+'</h3>'+s+'</article>';
+const hint=t=>'<p class="fine">'+esc(t)+'</p>';
+const submit=(t,off)=>'<div class="row"><button class="action" type="submit" '+(off?'disabled':'')+'>'+t+'</button><output role="status"></output></div>';
+function editor(d) {
+ const me=d.key==='player',p=d.profile;
+ const field=(k,title,n,ph)=>'<label>'+title+'<textarea rows="'+(k==='history'?4:3)+'" maxlength="'+n+'" name="'+k+'" placeholder="'+esc(ph)+'">'+esc(p[k])+'</textarea></label>';
+ return '<form id="bio" data-rev="'+p.revision+'" data-key="'+esc(d.key)+'" data-world="'+esc(d.world_id)+'">'+
+ (me?'<label>Имя в разговорах<input name="alias" maxlength="36" placeholder="'+esc(d.natural)+'" value="'+esc(p.alias)+'"><small>Оставь пустым, чтобы вернуть имя из Skyrim. Имя в сохранении останется прежним.</small></label>':'')+
+ field('character','Характер и манера речи',700,me?'Спокоен, торгуюсь до последнего. Держу слово.':'Говорит коротко. К чужакам относится с подозрением.')+
+ field('history','Предыстория',1200,me?'Где вырос, кому доверяю и что скрываю…':'Что случилось до вашей встречи…')+
+ field('goal','Цели и мотивы',400,me?'Чего хочу добиться в Скайриме…':'Что для этого человека важно…')+
+ (d.editable?hint('Правки применятся со следующей реплики в этом прохождении.'):hint('Архивное сохранение доступно только для просмотра.'))+
+ submit('Сохранить образ',!d.editable)+'</form>';
+}
+function habits(d) {
+ return card('Что заметно в разговорах',d.habits.map(x=>'<span class="tag">'+esc(x.label)+' · '+x.count+'</span>').join('')+
+ hint(d.habits.length?'Число рядом с темой показывает, сколько реплик к ней относится. У каждого жителя своё впечатление по услышанному.':'После разговоров здесь появятся наблюдения о твоей манере общения.')+
+ hint('Слова не доказывают поступков. Твой авторский текст остаётся без изменений.'));
+}
+function log(d,count=50) {
+ const labels={native:'Игровая сцена',story:'Разговор в сцене',talk:'Разговор',correction:'Восстановленное событие'};
+ return d.log.slice(0,count).map(x=>'<div class="line"><small>'+esc([labels[x.kind],x.location,!x.direct?'услышано рядом':''].filter(Boolean).join(' · '))+'</small>'+
+ (x.player?'<p><b>Ты</b> — '+esc(x.player)+'</p>':'')+'<p><b>'+esc(x.name)+'</b> — '+esc(x.line)+'</p></div>').join('')||hint('Новые разговоры появятся здесь после первой встречи.');
+}
+function person(d){
+ return card(d.title,'<div class="eyebrow">'+esc(d.base)+(d.key.startsWith('ref:')?' · '+esc(d.key.slice(4)):'')+'</div>'+
+ '<div class="entry">'+d.original.map(v=>'<p>'+esc(v)+'</p>').join('')+'</div><h3>Твои правки</h3>'+editor(d))+
+ card('Личная история',log(d)+(d.previous.length?'<details><summary>Предыдущие записи</summary>'+d.previous.map(hint).join('')+'</details>':''));
+}
+function list(d) {
+ return card('Жители','<form class="row" id="lookup"><input aria-label="Имя или код" placeholder="Имя или код" name="q" value="'+esc(query)+'"><button>Найти</button></form>'+
+ hint('Найдено — '+d.count+(d.count>90?'. Уточни имя.':''))+'<div class="roster">'+d.people.map(a=>'<button class="person '+(a.key===d.key?'chosen':'')+'" data-key="'+esc(a.key)+'">'+esc(a.name)+'<small>'+esc(a.key.replace('ref:',''))+' · '+(a.met?'встречались':'по данным игры')+'</small></button>').join('')+'</div>');
+}
+async function profiles(tab){
+ const search=async k=>api('ru/profile?'+new URLSearchParams({person:k,q:query,world_id:tab==='history'?world:''}));
+ let d=await search(tab==='people'&&selected?selected:'player');
+ if(tab==='people'){
+   if(!selected&&d.people.length){d=await search(d.people[0].key);}
+   return hero('Жители и их память','Найди жителя по имени. Образ из игры и твои правки хранятся отдельно. Одноимённых жителей различай по коду.')+
+   '<div class="grid cast"><aside>'+list(d)+'</aside><section>'+(d.key==='player'?card('Поиск',hint('Попробуй другое имя или код персонажа.')):person(d))+'</section></div>';
+ }
+ if(tab==='history'){
+   const t=await api('timelines');
+   return hero('История встреч','Записи идут от новых к старым. Для просмотра другой ветки выбери сохранение.')+
+   card('Прохождение','<select id="world" aria-label="Прохождение"><option value="">Текущее прохождение</option>'+t.worlds.filter(w=>w.world_id!==t.active_world_id).map(w=>'<option value="'+esc(w.world_id)+'" '+(world===w.world_id?'selected':'')+'>'+esc(w.world_id.replace(/^world_+/,'').replace('_session_',' · сеанс ').replaceAll('_',' '))+'</option>').join('')+'</select>')+card('Последние события',log(d,140));
+ }
+ return hero(d.player,'Здесь можно изменить имя для разговоров, задать характер и сохранить историю героя.',[d.location,d.level?'Уровень '+d.level:'',d.gold!==''?d.gold+' септ.':''].filter(Boolean).join(' · ')||'Мой герой')+
+ '<div class="grid"><section>'+card('Мой герой',editor(d))+'</section><aside>'+habits(d)+card('Недавние встречи',log(d,4)+'<a href="#history">Вся история</a>')+'</aside></div>';
+}
+async function settings(){
+ const s=(await api('settings')).settings;
+ const select=(k,l,opts)=>'<label>'+l+'<select name="'+k+'">'+Object.entries(opts).map(([v,n])=>'<option value="'+v+'" '+(v===s[k]?'selected':'')+'>'+n+'</option>').join('')+'</select></label>';
+ const yes={true:'Включено',false:'Выключено'};
+ return hero('Настройки разговоров','Измени темп беседы и манеру речи жителей. Для имени и биографии открой раздел «Мой герой».')+
+ '<div class="grid"><section>'+card('Речь и характер','<form id="settings">'+
+ select('RU_TONE','Общий тон',{gritty:'Суровый Север',lore:'В духе Скайрима',friendly:'Дружелюбный',wry:'С иронией'})+
+ select('RU_SWEARING','Брань',{natural:'По ситуации',off:'Без брани',strong:'Крепкие выражения'})+
+ select('RU_LISTEN','Пауза перед ответом',{adaptive:'Обычная · 0,7 с',patient:'Длинная · 1,1 с',fast:'Короткая · 0,5 с'})+
+ hint('Если мысль не закончена, собеседник подождёт дольше.')+
+ select('MIC_ENABLED','Поддержка микрофона',yes)+select('VOICE_OUTPUT_ENABLED','Озвучка ответов',yes)+select('AMBIENT_BARKS_ENABLED','Фоновые реплики',yes)+
+ submit('Сохранить настройки',false)+'</form>')+'</section><aside>'+card('Образ героя','<p>Как к тебе обращаться и что стоит знать о тебе?</p><a href="#character">Изменить имя и характер</a>')+
+ card('Как взять паузу','<p>«Дай подумать» — около 4,5 секунды на размышление.</p><p>«Слушай до конца» — до 6 секунд между частями фразы. Скажи «Всё, отвечай», когда закончишь.</p>')+
+ card('Звук и данные',hint('Микрофон и колонки выбираются отдельно в приложении настройки звука. После смены устройства перезапусти игру.')+hint('Звук обрабатывается локально. Текст и контекст беседы отправляются в Codex и расходуют лимит.')+'<a href="/?classic=1#settings">Расширенные параметры Sentient</a>')+'</aside></div>';
+}
+async function status(tab){
+ if(tab==='quests'){
+   const d=await api('quests');
+   const group=(title,rows)=>card(title,rows.map(r=>'<div class="line"><b>'+esc(r.name||r.title||r.quest_name||r.id||r.quest_id||r)+'</b>'+
+     hint(r.description||r.objective||r.text||'')+'</div>').join('')||hint('Активных заданий нет.'));
+   return hero('Задания','Текущие дела по данным игрового журнала.')+group('Журнал Skyrim',d.journal)+group('Поручения жителей',d.organic)+'<a href="/?classic=1#quests">Управление поручениями</a>';
+ }
+ const d=await api('character');
+ return hero('Вещи','Предметы, которые персонаж может показать жителям.')+card('Инвентарь',d.inventory.map(r=>'<div class="line"><b>'+esc(r.name||r.id)+'</b> · '+esc(r.count??1)+'</div>').join('')||hint('Пока нет данных об инвентаре.'));
+}
+async function load(){
+ const seq=++ticket;
+ const allowed=['character','people','history','settings','quests','inventory'];
+ view=location.hash.slice(1)||'character';
+ if(!allowed.includes(view)){location.replace('/?classic=1#'+encodeURIComponent(view));return;}
+ document.querySelectorAll('nav a').forEach(el=>el.classList.toggle('active',el.hash==='#'+view));
+ dirty=false;
+ try{
+   const html=await (view==='settings'?settings():['quests','inventory'].includes(view)?status(view):profiles(view));
+   if(seq===ticket)$('root').innerHTML=html;
+ }catch(e){if(seq===ticket)$('root').innerHTML=hero('Нет данных',e.message)+'<button id="retry">Повторить</button> <a href="#settings">Настройки</a>';}
+}
+const discard=()=>!dirty||confirm('Оставить правки без сохранения?');
+document.addEventListener('input',e=>{if(e.target.closest('#bio,#settings'))dirty=true;});
+document.addEventListener('click',e=>{
+ const item=e.target.closest('button.person');
+ if((item||e.target.closest('a'))&&!discard()){e.preventDefault();return;}
+ if(item){selected=item.dataset.key;load();}
+ if(e.target.id==='retry'){selected='';load();}
+});
+document.addEventListener('change',e=>{if(e.target.id==='world'){world=e.target.value;load();}});
+document.addEventListener('submit',async e=>{
+ e.preventDefault();
+ const f=e.target,v=Object.fromEntries(new FormData(f));
+ if(f.id==='lookup'){if(discard()){query=v.q.trim();selected='';load();}return;}
+ const out=f.querySelector('output'),btn=f.querySelector('button');
+ btn.disabled=true;out.className='';out.textContent='Сохраняю…';
+ try{
+   if(f.id==='bio'){
+     const p=await api('ru/profile',{...v,person:f.dataset.key,revision:Number(f.dataset.rev),world_id:f.dataset.world});
+     f.dataset.rev=p.revision;
+     if(f.dataset.key==='player'&&f.isConnected)document.querySelector('h1').textContent=p.alias||f.elements.alias.placeholder;
+     out.textContent='Образ сохранён. Изменения действуют со следующей реплики.';
+   }else{await api('settings',v);out.textContent='Сохранено. Для смены режима звука перезапусти игру.';}
+   if(f.isConnected)dirty=false;
+ }catch(err){out.className='error';out.textContent=err.message;}
+ finally{btn.disabled=false;}
+});
+window.addEventListener('hashchange',load);
+window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=true;}});
+load();
+</script></body></html>

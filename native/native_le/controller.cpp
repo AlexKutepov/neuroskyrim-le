@@ -670,7 +670,7 @@ bool AcquireMicTarget(ActorInfo& out, const std::string& words, bool& ambient, b
             !EngineInVanillaScene(a.refId) && a.distance<=900.f) {loneFoe=&a;++foes;}
         if (EngineInVanillaScene(a.refId) || Talking(a.ref) || InCombat(a.ref)) {busy=true;continue;}
         float score=a.distance;
-        if (g_targetRef==a.refId && a.distance<=230.f && now-g_lastAddressMs<3600) score-=24.0f;
+        if (g_targetRef==a.refId && a.distance<=245.f && now-g_contactActive<7200) score-=125.0f;
         if (score<best) {responder=&a;best=score;}
     }
     if (matches==1 && named) {
@@ -790,14 +790,14 @@ void WatchChat(std::uint64_t now) {
     g_chat.poll=now+140;
     ActorInfo actor;
     if (!FindActor(g_chat.id,actor) || !ChatEligible(actor) ||
-        actor.distance>g_chat.releaseDistance || now-g_chat.start>30000 ||
+        actor.distance>g_chat.releaseDistance || now-g_chat.start>52000 ||
         g_chat.seated!=UsingFurniture(actor.ref) ||
         IsMenuOpenKind(MenuKind::Dialogue)) {
         ReleaseChat();
         return;
     }
     if (g_userSpeakingNow || g_pending==Pending::Dialogue || LinesPlaying()) g_chat.last=now;
-    if (now-g_chat.last>3000) {ReleaseChat();return;}
+    if (now-g_chat.last>7000) {ReleaseChat();return;}
     g_chat.releaseDistance=(std::min)(g_chat.releaseDistance,(std::max)(285.f,actor.distance+165.f));
     DirectGaze(actor,now);
 }
@@ -1356,15 +1356,15 @@ void RememberGameLine(const DialogMenuLine& line) {
     r.name=line.speakerName.substr(0,64);r.text=line.response.substr(0,220);
     for(const auto& a:NearbyActors(kEarshot,64))
         if(Audible(a))r.ears.insert(a.refId);
-    if (g_nativeRecent.size()>=8)g_nativeRecent.erase(g_nativeRecent.begin());
+    if (g_nativeRecent.size()>=16)g_nativeRecent.erase(g_nativeRecent.begin());
     g_nativeRecent.push_back(std::move(r));
 }
 std::string HeardNow(std::uint32_t target,float distance) {
     const auto now=NowMs();
     std::string recent;
     int count=0;
-    for(auto it=g_nativeRecent.rbegin();it!=g_nativeRecent.rend() && count<3;++it) {
-        if (now<it->at || now-it->at>45000 || (it->speaker!=target && !it->ears.count(target)))continue;
+    for(auto it=g_nativeRecent.rbegin();it!=g_nativeRecent.rend() && count<7;++it) {
+        if (now<it->at || now-it->at>90000 || (it->speaker!=target && !it->ears.count(target)))continue;
         std::string row="{\"ref\":"+JsonStr(FormIdHex(it->speaker))+",\"name\":"+JsonStr(it->name)+
             ",\"text\":"+JsonStr(it->text)+",\"heard\":true}";
         recent=row+(count?",":"")+recent;++count;
@@ -3042,6 +3042,7 @@ void ApplyListenDirectorResult(const JsonValue& v, const std::vector<ActorInfo>&
 // Separate from the normal dialogue director. Nothing here holds, turns,
 // commands or invokes Say on an actor. A guarded line is never queued for later.
 struct StoryTurn {
+    std::uint32_t base=0;
     std::uint32_t request=0, speaker=0;
     std::uint64_t deadline=0, sampleAt=0, silentSince=0, waitSince=0, audioEnd=0;
     bool mic=false, intro=false, innVoice=false, playerScene=false;
@@ -3080,7 +3081,8 @@ void StoryHeard() {
     std::string ids="[";
     for (auto id:t.cast) { if (ids.size()>1) ids+=","; ids+=JsonStr(FormIdHex(id)); }
     const std::string note="{\"heard\":"+ids+"],\"name\":"+JsonStr(t.name)+
-        ",\"words\":"+JsonStr(t.words)+",\"line\":"+JsonStr(t.reply)+"}";
+        ",\"instance_id\":"+JsonStr(FormIdHex(t.speaker))+",\"id\":"+JsonStr(FormIdHex(t.base))+
+        ",\"active_cell\":"+JsonStr(CellName())+",\"words\":"+JsonStr(t.words)+",\"line\":"+JsonStr(t.reply)+"}";
     if (t.intro) {
         if (g_introNotes.size()>=8) g_introNotes.erase(g_introNotes.begin());
         g_introNotes.push_back(note);
@@ -3128,6 +3130,7 @@ bool TryStory(const std::string& words,bool intro,const std::vector<ActorInfo>& 
     auto& t=g_story;
     t=StoryTurn{};
     t.playerScene=playerScene;t.intro=intro;t.speaker=actor->refId;t.name=actor->name;t.world=StoryWorld(intro);
+    t.base=actor->baseId;
     t.words=words.substr(0,320);
     t.cast=std::move(ids);
     std::string req="{\"command\":\"ru_story\",\"request_id\":"+JsonStr("scene_"+std::to_string(NowMs()))+
@@ -3324,10 +3327,18 @@ void HandleFrame(const IpcFrame& f) {
                     // Start the utterance budget on voice onset, not while waiting for the user.
                     g_micDeadlineMs=NowMs()+38000;
                     g_aimDuringSpeech=AimAtSpeech();g_aimSampled=true;
-                    // Do not grab a passer-by merely for noise. Start early only for
-                    // an established listener, or an explicitly aimed ordinary actor.
+                    // Start with the addressed actor. An unambiguous close listener
+                    // can also pause during hands-free speech, never a whole crowd.
                     ActorInfo first;
-                    const auto id=g_aimDuringSpeech ? g_aimDuringSpeech : g_chat.id;
+                    auto id=g_aimDuringSpeech ? g_aimDuringSpeech : (g_chat.id ? g_chat.id : g_targetRef);
+                    if (!id && StoryAllowed() && !InCombat(Player()) && !EngineInVanillaScene(0x14)) {
+                        for (const auto& nearActor:NearbyActors(215.f,8)) {
+                            if (!Audible(nearActor) || !ChatEligible(nearActor) || Talking(nearActor.ref) ||
+                                nearActor.refId==g_roomGuide || nearActor.refId==g_parley.actor) continue;
+                            if (id) {id=0;break;}
+                            id=nearActor.refId;
+                        }
+                    }
                     if (id && id!=g_roomGuide && id!=g_parley.actor && StoryAllowed() && FindActor(id,first) && ChatEligible(first)) {
                         // ChatEligible excludes the actor's own scripted scene.
                         FaceListener(first);
@@ -3772,7 +3783,7 @@ void ConversationWatch() {
     } else {g_lookChange=0;g_lookChangeAt=0;}
     if (g_userSpeakingNow || g_pending==Pending::Dialogue || LinesPlaying() ||
         (g_offer.ref==g_targetRef && now<g_offer.expires)) g_contactActive=now;
-    else if (!g_gift.ref && now-g_contactActive>3600) forget();
+    else if (!g_gift.ref && now-g_contactActive>7200) forget();
 }
 
 void SyncEnvironment() {
@@ -3984,11 +3995,15 @@ void ControllerInit() {
     };
     sink.label = [](const ActorInfo& actor) { return SceneName(actor); };
     sink.recordDialogue = [](const DialogMenuLine& d) {
-        RememberGameLine(d);
+        std::string info;
+        if (d.sceneId) {
+            info=",\"ru_trace\":"+JsonStr(std::to_string(GetCurrentProcessId())+"-"+std::to_string(d.trace))+
+                 ",\"ru_scene_id\":"+JsonStr(FormIdHex(d.sceneId))+",\"ru_step\":"+std::to_string(d.step);
+        } else RememberGameLine(d);
         IpcSend(BasePayload("record_dialogue") + ",\"ru_native\":true,\"npc\":" + JsonStr(d.speakerName) +
                 ",\"npc_id\":" + JsonStr(FormIdHex(d.speakerBaseId)) +
                 ",\"instance_id\":" + JsonStr(FormIdHex(d.speakerRefId)) +
-                ",\"prompt\":" + JsonStr(d.prompt) + ",\"reply\":" + JsonStr(d.response) +
+                info + ",\"prompt\":" + JsonStr(d.prompt) + ",\"reply\":" + JsonStr(d.response) +
                 ",\"nearby_entities\":" + NearbyJson(kEarshot,true,g_cfg.creatureSpeech!="none") + "}");
     };
     sink.syncEnvironment = SyncEnvironment;
@@ -4089,7 +4104,7 @@ void ControllerFrame() {
         if (!g_sceneGroup.empty() && g_pending!=Pending::Mic && !StoryActive()) EndConversation(true);
     }
     if (g_roomGuide && g_worldReady && IsGameMode() && !IsMenuMode())CheckGuide(tick);
-    if (focus && g_worldReady && (g_pending==Pending::Mic || StoryActive())) WorldSpeechTick();
+    if (focus && g_worldReady && IsGameMode() && !IsMenuMode()) WorldSpeechTick();
     if (!focus || IsMenuMode() || StoryActive() || IsMenuOpenKind(MenuKind::Dialogue) ||
         (g_worldReady && (g_parley.actor || g_row.who || g_offer.ref || g_targetRef) && EngineInVanillaScene(0x14))) {
         g_parley={};g_row={};
@@ -4289,6 +4304,18 @@ void ControllerFrame() {
             else EngineUpdateCrosshairName(0, "", "", true);
         }
         CheckGift();
+        // A scripted package may have ended while we were still listening.
+        // Reacquire only the addressed speaker, never restrain bystanders.
+        if (g_userSpeakingNow && !g_chat.id && g_pending==Pending::Mic && StoryAllowed()) {
+            static std::uint64_t nextListener=0;
+            if (now>=nextListener) {
+                nextListener=now+210;
+                auto id=g_aimDuringSpeech ? g_aimDuringSpeech : g_targetRef;
+                ActorInfo listener;
+                if (id && id!=g_roomGuide && id!=g_parley.actor && FindActor(id,listener) &&
+                    listener.distance<350.f && ChatEligible(listener)) FaceListener(listener);
+            }
+        }
         WatchChat(now);
         ConversationWatch();
         AdvanceSceneTurns(now);

@@ -47,7 +47,7 @@ def _inventory(data):
 def recent(data):
     target=ref(data) or ref(data.get('target_data') or {})
     records=[]
-    for row in (data.get('ru_recent') or [])[-3:]:
+    for row in (data.get('ru_recent') or [])[-7:]:
         if not isinstance(row,dict):continue
         who=ref({'instance_id':row.get('ref')})
         text=clean(row.get('text'),165)

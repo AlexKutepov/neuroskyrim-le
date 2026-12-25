@@ -136,6 +136,7 @@ bool EngineActorById(std::uint32_t id, ActorInfo& out);
 // so the Skyrim LE adapter does not implement it.
 bool EngineInInn();
 bool EngineInVanillaScene(std::uint32_t refId);
+std::uint32_t EngineDialogueScene(const ActorInfo& actor);
 // True while the engine is still voicing a dialogue line for this actor; the next native Say
 // waits for it, because the engine ignores a Say that arrives while the actor is still talking.
 bool EngineSpeakerBusy(std::uint32_t speakerRefId);
@@ -203,6 +204,8 @@ bool EngineReadHudSubtitle(std::string& speaker, std::string& text);
 
 // One vanilla line an NPC says in the game's own dialogue (recorded into Sentient memory).
 struct DialogMenuLine {
+    std::uint32_t sceneId=0, step=0;
+    std::uint64_t trace=0;
     std::uint32_t speakerRefId = 0;
     std::uint32_t speakerBaseId = 0;
     std::string speakerName;

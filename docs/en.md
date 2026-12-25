@@ -51,6 +51,16 @@ python -m pip install --target "out\Skyrim\SentientRU\components\speech" torch -
 
 ## 4. Controls and settings
 
+Load your character, then open the Russian control panel. The footer links to [the full Sentient interface](http://127.0.0.1:50008/?classic=1#overview) for maps and advanced settings.
+
+- [Мой герой · My character](http://127.0.0.1:50008/#character) lets you set a dialogue name, personality, background and goals. Clear the name and save the profile to use your Skyrim name again. The name in the game save stays unchanged.
+- [Жители · People](http://127.0.0.1:50008/#people) supports searching by Russian name or ID. Review the original character traits, add your own notes and read previous encounters. Guards with the same name can have different reference IDs and memories.
+- [История · History](http://127.0.0.1:50008/#history) shows recent conversations. Older saves are read-only. Loading an earlier save keeps later events separate.
+
+Save your game after editing a profile to carry the changes into the next session. Enable both general and dialogue subtitles in Skyrim. A local index can also match observed speakers to dialogue in some Skyrim.esm scenes. Ambiguous lines are skipped. The mod does not infer a full conversation from a scene name alone.
+
+Profile text can be included in Codex requests. Keep personal details and credentials out of these fields. The local `ru_local_scenes.json` index is derived from your own game files. Keep it private.
+
 | Control | Action |
 | --- | --- |
 | **F7** | Toggle the microphone. It starts off. |

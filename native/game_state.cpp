@@ -2095,6 +2095,14 @@ bool EngineInInn() {
     } catch (...) { return false; }
 }
 
+std::uint32_t EngineDialogueScene(const ActorInfo& actor) {
+    if (!g_okGetCurrentScene || !actor.ref || !actor.refId) return 0;
+    try {
+        auto* scene=reinterpret_cast<PapyrusGetSceneFn>(addr::kPapyrusGetCurrentScene)(nullptr,0,actor.ref);
+        return scene ? FormIdOf(scene) : 0;
+    } catch (...) { return 0; }
+}
+
 bool EngineInVanillaScene(std::uint32_t refId) {
     if (!refId || !g_okGetCurrentScene) return true;  // fail closed so vanilla quest scenes are never frozen
     try {
@@ -3476,8 +3484,8 @@ bool EngineReadHudSubtitle(std::string& speaker, std::string& text) {
             }
             return true;
         };
-        if(g_subtitleReadPath)return probe(g_subtitleReadPath);
-        for(auto path:kSubtitleReadPaths)if(probe(path))return true;
+        if(g_subtitleReadPath && probe(g_subtitleReadPath))return true;
+        for(auto path:kSubtitleReadPaths)if(path!=g_subtitleReadPath && probe(path))return true;
         return false;
     } catch (...) {
         text.clear();
