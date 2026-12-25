@@ -32,7 +32,7 @@ def localized(path):
     return values
 
 
-def topics(esm):
+def topics(esm,with_ids=False):
     with esm.open('rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
         loc = end = 0
         while loc < len(data):
@@ -50,7 +50,8 @@ def topics(esm):
                 body = data[loc:loc+size]
                 if flags & 0x40000:
                     body = zlib.decompress(body[4:])
-                yield parent, list(subfields(body))
+                fields=list(subfields(body))
+                yield (parent,fid,fields) if with_ids else (parent,fields)
             loc += size
 
 

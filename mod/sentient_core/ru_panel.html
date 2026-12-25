@@ -123,7 +123,7 @@ async function status(tab){
    const group=(title,rows)=>card(title,rows.map(r=>'<div class="line"><b>'+esc(r.name||r.title||r.quest_name||r.id||r.quest_id||r)+'</b>'+
      hint(r.description||r.objective||r.text||'')+'</div>').join('')||hint('Активных заданий нет.'));
    const discussed=d.topics?.length?group('Что обсуждали с жителями',d.topics):'';
-   return hero('Задания','В журнал попадают задания, которые подтвердила игра.')+discussed+group('Журнал Skyrim',d.journal)+group('Поручения жителей',d.organic)+'<a href="/?classic=1#quests">Управление поручениями</a>';
+   return hero('Задания','В меню Skyrim скажи реплику или номер варианта. Проверь подсветку и нажми Y для выбора или N для отмены. Итог смотри в журнале.')+discussed+group('Журнал Skyrim',d.journal)+group('Поручения жителей',d.organic)+'<a href="/?classic=1#quests">Управление поручениями</a>';
  }
  const d=await api('character');
  return hero('Вещи','Предметы, которые персонаж может показать жителям.')+card('Инвентарь',d.inventory.map(r=>'<div class="line"><b>'+esc(r.name||r.id)+'</b> · '+esc(r.count??1)+'</div>').join('')||hint('Пока нет данных об инвентаре.'));

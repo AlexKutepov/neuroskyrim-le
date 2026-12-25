@@ -6056,8 +6056,12 @@ def _process_request_impl(api_key, model_name, payload):
                 _WORLDS_SET_UP.add(world_id)
             _POSE_NAMES_OK.add(world_id)
     if command=='ru_topic_receipt':
-        ok=os.getenv('SKYRIMAI_DIALOGUE_TOKEN') and topics_ru.receipt(open_db,world_id,request_data)
+        ok=os.getenv('SKYRIMAI_DIALOGUE_TOKEN') and topics_ru.vanilla_choice(open_db,world_id,request_data)
         return json.dumps({'status':'ok' if ok else 'ignored'})
+    if command=='ru_topic_match':
+        choice=topics_ru.pick(request_data.get('prompt'),request_data.get('ru_menu'),
+                              request_data.get('target_data'),request_data.get('player_data'))
+        return json.dumps({'status':'ok','ru_pick':choice})
     if command in ('dialogue','listen_to_conversation','radiant_conversation','describe_scene','ambient_bark') and os.getenv('SKYRIMAI_DIALOGUE_TOKEN'):
         profiles_ru.apply_name(open_db,world_id,request_data)
     _npc_mind_world(command, world_id, parent_world_id, request_data)  # npc-engine: per-save NPC state
@@ -6126,6 +6130,8 @@ def _process_request_impl(api_key, model_name, payload):
             return json.dumps({
                 "status": "ok",
                 "transcript": transcript,
+                "ru_pick": topics_ru.pick(transcript,request_data.get('ru_menu'),
+                                          request_data.get('target_data'),request_data.get('player_data')),
                 "audio_bytes": audio_bytes,
                 "audio_file": audio_path,
                 "subtitle": {"speaker": p_name_sub, "text": transcript},
@@ -6844,7 +6850,9 @@ Immediate Surroundings: {surroundings_str}
             deal_state, terms = ({}, "Свободный разговор. Действия недоступны.") if speech_only else pact.context(request_data, prompt)
             journal_notes, quest_state = journal_ru.describe(open_db,world_id,request_data,prompt,npc_id)
             if journal_notes:terms = journal_notes + "\n" + terms
-            if not (office_op or contract_turn or viewing or request_data.get("ambient_speech")):
+            if not (office_op or contract_turn or viewing or request_data.get("ambient_speech")
+                    or deal_state.get('room') or deal_state.get('op')
+                    or resident_ru.personal_offer(prompt) or resident_ru.dismissal(prompt)):
                 native_topic=topics_ru.prepare(open_db,world_id,request_data,prompt,not speech_only)
                 if native_topic:
                     terms=native_topic['notes']+"\n"+terms

@@ -4017,8 +4017,7 @@ void ControllerInit() {
         } else {
             RememberGameLine(d);
             if(!d.prompt.empty() && d.prompt!="Dialogue"){
-                info=",\"ru_choice\":"+JsonStr(d.prompt)+",\"ru_task_stage\":"+
-                     std::to_string(EngineNativeQuestStage(NativeQuestId(d.speakerBaseId)));
+                info=",\"ru_choice\":"+JsonStr(d.prompt)+",\"player_data\":"+EngineQuestJournal();
             }
         }
         IpcSend(BasePayload("record_dialogue") + ",\"ru_native\":true,\"npc\":" + JsonStr(d.speakerName) +
@@ -4106,11 +4105,16 @@ void ControllerFrame() {
     g_hadGameFocus = focus;
     if (StoryActive() && !StoryAllowed()) StopStory();
     if (IsMenuOpenKind(MenuKind::Loading) || IsMenuOpenKind(MenuKind::Main)) {
-        g_questTalk={};
+        ResetQuestDialogue();
         return;
     }
+    if(!focus && g_questTalk.active)ResetQuestDialogue();
+    // The prologue remains isolated. A visible vanilla choice may receive
+    // keyboard confirmation without spawning a conversation or touching actors.
+    if(!g_introPassed && g_introNotice && focus && (g_questTalk.active || IsMenuOpenKind(MenuKind::Dialogue))){
+        if(QuestDialogueTick(g_introMic,true))return;
+    }
     if(focus && g_worldReady && IsMenuOpenKind(MenuKind::Dialogue))WorldSpeechTick();
-    if(QuestDialogueTick(focus))return;
     static std::uint64_t previousTick = 0;
     const auto tick = NowMs();
     if (!focus && (!g_worldReady || !IsGameMode() || IsMenuMode())) return;
@@ -4194,6 +4198,7 @@ void ControllerFrame() {
             }
         }
     }
+    if (QuestDialogueTick(g_micWanted))return;
     if (g_carryMic) {
         g_carryMic=false;
         g_micWanted=true;
@@ -4409,7 +4414,7 @@ std::string ControllerOnSave() {
 }
 
 void ControllerOnLoad(const std::string& savedCheckpointId) {
-    g_questTalk={};
+    ResetQuestDialogue();
     g_nativeRecent.clear();
     if(road.enabled)g_listenWanted=false;
     road={};
@@ -4431,7 +4436,7 @@ void ControllerOnLoad(const std::string& savedCheckpointId) {
 }
 
 void ControllerOnNewGame() {
-    g_questTalk={};
+    ResetQuestDialogue();
     if(road.enabled)g_listenWanted=false;
     road={};
     ResetIntro();

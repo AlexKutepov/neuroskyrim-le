@@ -130,15 +130,22 @@ enum class IntroState { Pending, Helgen, Ready };
 IntroState EngineIntroState();
 int StoryIntroStage();
 std::string StoryJournal();
+std::string EngineQuestJournal();
 bool EngineActorById(std::uint32_t id, ActorInfo& out);
 // True while this actor takes part in a vanilla (quest) scene, or when the game's scene getter cannot be
 // verified.  Skyrim SE and Fallout 4 only: the controller calls it only when SENTAI_SCENE_HOLD is defined,
 // so the Skyrim LE adapter does not implement it.
 bool EngineInInn();
 bool EngineInVanillaScene(std::uint32_t refId);
-std::uint32_t NativeQuestId(std::uint32_t base);
-int EngineNativeQuestStage(std::uint32_t quest);
-int EngineChooseQuestTopic(const std::string& speaker,const std::string& first,const std::string& last);
+struct DialogueChoices {
+    void* movie=nullptr;
+    std::string speaker,root,list;
+    std::vector<std::string> labels;
+    std::vector<int> ids;
+    bool operator==(const DialogueChoices&) const = default;
+};
+bool EngineDialogueChoices(DialogueChoices& out);
+bool EngineSelectMenuChoice(const DialogueChoices& expected,int index,bool accept);
 std::uint32_t EngineDialogueScene(const ActorInfo& actor);
 // True while the engine is still voicing a dialogue line for this actor; the next native Say
 // waits for it, because the engine ignores a Say that arrives while the actor is still talking.

@@ -94,24 +94,19 @@ For a longer turn, start with “Слушай до конца” (Hear me out). 
 An NPC can refuse. A spoken promise alone does not confirm an inventory or status change. The introduction and protected story scenes restrict actions. Replies can be text-only while vanilla speech is playing. Characters can discuss quest context without necessarily changing quest stages.
 
 <a id="quests"></a>
-### Discussing a vanilla quest
+### Voice choices in Skyrim dialogue
 
-Enable dialogue and general subtitles. The mod records observed game lines and pairs a confirmed player choice with the following reply when the two can be matched. Questions can bring back older exchanges from the last 120 vanilla lines that the character witnessed. Events the mod missed may be absent.
+Enable general and dialogue subtitles. The mod remembers observed game lines and pairs a confirmed choice with the following reply when the two can be matched. Questions can bring back older exchanges from the last 120 vanilla lines that the character witnessed.
 
-Stand close to the NPC, aim at them and speak in Russian with **F7**. The Russian base game has six supported dialogue paths covering five quests. Paraphrases can work too.
+1. Speak to a nearby NPC. If your question matches a potential topic, **Y** opens Skyrim dialogue. You can also ask “Открой обычный диалог” or open it directly with **E**.
+2. With the microphone on, read a visible line, paraphrase it in Russian or say “второй вариант” for the second option. **F7** toggles the microphone. If two replies sound similar, use the number.
+3. Check the highlighted row. **Y** confirms that single response. **N** cancels the suggestion. Each new page needs a fresh choice. Normal mouse and keyboard controls remain available.
 
-| NPC | Example in Russian | Topic |
-| --- | --- | --- |
-| Lars Battle-Born | Брейт у тебя десять септимов требует? | Braith demanding money |
-| Braith, after agreeing to help Lars | Оставь Ларса в покое. | Choose how to persuade her yourself |
-| Amren | О чём вы спорили с женой? | The family sword |
-| Ysolda | Зачем тебе бивень мамонта? | The mammoth tusk |
-| Andurs | Ты потерял амулет? | The missing amulet |
-| Lucan Valerius | У вас украли золотой коготь? | The Golden Claw |
+The plugin reads the current list of answers, including main story decisions and expansion dialogue. It needs no per-character or per-quest configuration. Scenes with no available choices continue normally. Skyrim checks prerequisites and advances its own quests. In Helgen, voice input can select a displayed response without starting conversations or controlling actors.
 
-Read the proposed line. **Y** authorizes the dialogue path including the displayed promise. **N** leaves the topic as discussed. If the menu stays closed, press **E** on the same actor. The plugin checks the speaker, quest stage and exact visible option. If the option is missing or the menu is incompatible, continue manually. Skyrim checks prerequisites and runs its own scripts. The plugin never forces a stage.
+Pre-menu search uses a local index of the base game, Update and installed official expansions. For other mods, press **E** and speak an option in the standard dialogue menu. Custom interfaces that hide the list from the plugin require manual selection. Paraphrase matching is approximate, so check the highlighted option.
 
-The [quest panel](http://127.0.0.1:50008/#quests) distinguishes discussion, choice and game confirmation. Check the Skyrim journal for the actual objective. Other quests can be discussed using known context and still require manual dialogue. Rebuild as described in section 2 when upgrading. The local `ru_local_topics.json` index comes from your game files and should remain private.
+The [quest panel](http://127.0.0.1:50008/#quests) distinguishes discussion, choice and journal confirmation. If the link to a specific quest is ambiguous, only the choice is recorded. Check the Skyrim journal for the current objective. Rebuild as described in section 2 when upgrading. The local `ru_local_topics.json` index is derived from your own game files. Keep it private.
 
 ## 6. Troubleshooting and rollback
 

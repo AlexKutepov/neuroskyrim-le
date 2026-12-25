@@ -1,5 +1,7 @@
-"""Voice to actual game topics. Uses synthetic labels, no ESM or save required."""
+"""Synthetic game records only. No fixed quest IDs or installed assets required."""
+import json
 import sqlite3
+import struct
 import sys
 import unittest
 from pathlib import Path
@@ -10,10 +12,16 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'mod'),str(ROOT/'tools')]
 import skyrim_ru_profiles as profiles
 import skyrim_ru_quests as q
-from quest_topics import CHAINS
+import quest_topics as builder
 
-INDEX={f'{actor:08X}':(key,dict(quest=f'{quest:08X}',steps=['Вопрос','Выбор'] if last else ['Вопрос']))
-       for key,(actor,quest,_,last,_) in CHAINS.items()}
+ACTOR=dict(id='06000111',instance_id='FF000110',name='Кузнец',distance=75)
+PLAYER=dict(ru_masters={'Dragonborn':6})
+TITLE='Кто украл слитки?'
+ANSWER='Я разыщу пропавшее серебро.'
+ROWS=[
+    [TITLE,['dragonborn:000111'],['dragonborn:000333'],True,'dragonborn:000222','шахтер руда',['dragonborn:000223']],
+    [ANSWER,['dragonborn:000111'],['dragonborn:000333'],False,'dragonborn:000223','',[]],
+]
 
 
 class QuestTest(unittest.TestCase):
@@ -22,76 +30,86 @@ class QuestTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root=Path(tmp.name)
         self.db=lambda world:sqlite3.connect(self.root/world)
-        mock=patch.object(q,'routes',return_value=INDEX)
+        mock=patch.object(q,'index',return_value=q.Index(ROWS))
         mock.start()
         self.addCleanup(mock.stop)
-        self.data=self.person('lars',0)
-
-    def person(self,key,stage):
-        base=f'{CHAINS[key][0]:08X}'
-        actor=dict(id=base,instance_id='0001A68C',name='Житель',ru_task_stage=stage,distance=75)
-        return dict(target_data=actor,instance_id=actor['instance_id'])
+        self.data=dict(target_data=ACTOR,instance_id=ACTOR['instance_id'],player_data=PLAYER)
 
     def say(self,phrase,world='test',allow=True):
         return q.prepare(self.db,world,self.data,phrase,allow)
 
-    def test_questions(self):
-        for key,text in [('lars','У тебя вымогают десять септимов?'),
-                         ('braith','Перестань обижать Ларса'),
-                         ('amren','О чём вы спорили с женой?'),
-                         ('ysolda','Ты хочешь стать торговкой?'),
-                         ('andurs','Куда пропал твой амулет?'),
-                         ('lucan','Вас что, ограбили?')]:
-            with self.subTest(key=key):
-                self.data=self.person(key,10 if key=='braith' else 0)
-                proposal=self.say(text)['proposal']
-                self.assertEqual((proposal['kind'],proposal['route']),('native_topic',key))
-                self.assertEqual(proposal['owner'],self.data['instance_id'])
-                self.assertNotIn('steps',proposal)
+    def test_auto_index_and_alias(self):
+        game=self.root/'Data'
+        game.mkdir()
+        (game/'Dragonborn.esm').touch()
+        n=lambda x:struct.pack('<I',x)
+        condition=bytes(4)+struct.pack('<fII',1.0,566,7)+bytes(12)
+        records=[(b'TES4',0,[(b'MAST',b'Skyrim.esm\0')]),
+                 (b'QUST',0x01000333,[(b'ALST',n(7)),(b'ALUA',n(0x01000111)),(b'QOBJ',b'')]),
+                 (b'DIAL',0x01000222,[(b'QNAM',n(0x01000333)),(b'FULL',n(1))])]
+        replies=[(0x01000222,0x01000088,[(b'CTDA',condition),(b'NAM1',n(2)),(b'TCLT',n(0x01000223))])]
+        with patch.object(builder,'groups',return_value=records),patch.object(builder,'topics',return_value=replies),\
+             patch.object(builder,'localized',return_value={1:TITLE,2:'Шахтёры!'}):
+            builder.build_routes(self.root,self.root)
+        obj=json.loads((self.root/'ru_local_topics.json').read_bytes())
+        self.assertEqual(obj['version'],2)
+        self.assertEqual(obj['rows'],[[*ROWS[0][:5],'шахтер',ROWS[0][-1]]])
 
-    def test_confirm_separately_and_reconcile(self):
-        self.assertIn('proposal',self.say('Что у тебя случилось?'))
-        self.assertIn('Обсудили',str(q.panel(self.root/'test')))
-        self.assertIn('proposal',self.say('Давай помогу'))
-        ack=dict(self.data,quest='000934F9',route='lars',selected=True)
-        self.assertFalse(q.receipt(self.db,'test',dict(ack,quest='00000000')))
-        self.assertTrue(q.receipt(self.db,'test',ack))
+    def test_menu_only_mod_or_story_without_index(self):
+        self.data['target_data']=dict(ACTOR,id='3F001234')
+        self.assertIn('proposal',self.say('Какое у тебя задание?'))
+        items=['Отказываюсь.','Проведи меня к башне.','Другой путь.']
+        self.assertEqual(q.pick('проведи меня к башне',items),1)
+        self.assertEqual(q.pick('Второй вариант',items),1)
+        self.assertEqual(q.pick('Ответ номер три',items),2)
+        self.assertEqual(q.pick('1',items),0)
+        self.assertEqual(q.pick('шестой',items),-1)
+        self.assertEqual(q.pick('Проведи меня к башне',items[:1]),-1)
+        self.assertEqual(q.pick('Проведи меня к башне',items[1:2]*2),-1)
+        self.assertEqual(q.pick('Не пойду в башню',['Пойду в башню']),-1)
+        self.assertEqual(q.pick('серебро',['Серебро здесь','Серебро там']),-1)
+        self.assertEqual(q.pick('',['да']),-1)
+        self.assertTrue(q.vanilla_choice(self.db,'test',dict(self.data,ru_choice=items[0])))
         self.assertIn('Ответ выбран',str(q.panel(self.root/'test')))
-        self.assertNotIn('proposal',self.say('Я поговорю с ней'))
-        q.reconcile(self.db,'test',dict(active_quests=[dict(id='000934F9',stage=10)]))
-        q.receipt(self.db,'test',ack)
-        self.assertIn('Задание начато',str(q.panel(self.root/'test')))
-        self.data['target_data']['ru_task_stage']=10
-        self.assertNotIn('proposal',self.say('Что там с Брейт?'))
-        q.reconcile(self.db,'test',dict(ru_completed=['000934F9']))
+
+    def test_confirmation_and_journal(self):
+        self.assertIn('proposal',self.say('Куда ушли шахтёры?'))
+        result=self.say('Где пропавшее серебро?')
+        self.assertEqual(result['proposal']['owner'],ACTOR['instance_id'])
+        self.assertNotIn(TITLE,str(result))
+        self.assertNotIn(ANSWER,str(result))
+        self.assertIn('Обсудили',str(q.panel(self.root/'test')))
+        self.assertEqual(q.pick('Где пропавшее серебро?', ['Продолжай',TITLE],ACTOR,PLAYER),1)
+        ack=dict(self.data,ru_choice=ANSWER)
+        self.assertTrue(q.vanilla_choice(self.db,'test',ack))
+        self.assertIn('Ответ выбран',str(q.panel(self.root/'test')))
+        journal=dict(PLAYER,active_quests=[dict(id='06000333',stage=2,objectives=['Найти серебро'])])
+        q.reconcile(self.db,'test',journal)
+        q.vanilla_choice(self.db,'test',ack)
+        self.assertIn('В журнале Skyrim',str(q.panel(self.root/'test')))
+        self.assertIn(ANSWER,self.say('Напомни, что я пообещал?')['notes'])
+        q.reconcile(self.db,'test',dict(PLAYER,ru_completed=['06000333']))
+        q.reconcile(self.db,'test',journal)
         self.assertIn('Задание завершено',str(q.panel(self.root/'test')))
-        self.assertNotIn('proposal',self.say('Давай помогу','another'))
         self.assertEqual(q.panel(self.root/'another'),[])
 
-    def test_no_consent_or_unknown_engine_state(self):
-        for stage in [-1,10,200,65536,None,True]:
-            self.data=self.person('lars',stage)
-            self.assertNotIn('proposal',self.say('Брейт тебя обижает?'))
-        self.data=self.person('braith',0)
-        self.assertFalse(self.say('Где Ларс?'))
-        self.data=self.person('lars',0)
-        for words in ['Нет, не буду говорить с Брейт','Привет','Пойдёшь со мной за деньги?']:
+    def test_no_automatic_side_effects(self):
+        for words in ['Нет, не буду брать задание','Привет, как дела?','Купи у меня слитки','Держи серебро']:
             self.assertNotIn('proposal',self.say(words))
-        self.assertNotIn('proposal',self.say('Брейт?',allow=False))
+        self.assertNotIn('proposal',self.say(TITLE,allow=False))
         self.data.update(in_combat=True)
-        self.assertNotIn('proposal',self.say('Брейт?'))
+        self.assertNotIn('proposal',self.say(TITLE))
         self.data.update(in_combat=False,instance_id='00012345')
-        self.assertNotIn('proposal',self.say('Брейт?'))
+        self.assertNotIn('proposal',self.say(TITLE))
 
     def test_vanilla_menu_choice_keeps_speaker_roles(self):
         a=self.data['target_data']
         data=dict(npc_id=a['id'],instance_id=a['instance_id'],npc=a['name'],
-                  ru_choice='Выбор',reply='Тогда жду тебя.',ru_task_stage=0)
+                  ru_choice=ANSWER,reply='Тогда жду тебя.',player_data=PLAYER)
         profiles.native(self.db,'test',data)
         q.vanilla_choice(self.db,'test',data)
-        self.assertIn('Игрок — Выбор\nТы — Тогда жду тебя.',profiles.context(self.db,'test',a))
+        self.assertIn('Игрок — '+ANSWER+'\nТы — Тогда жду тебя.',profiles.context(self.db,'test',a))
         self.assertIn('Ответ выбран',str(q.panel(self.root/'test')))
-        self.assertNotIn('proposal',self.say('Я поговорю с ней'))
 
     def test_older_witnessed_exchange(self):
         a=self.data['target_data']

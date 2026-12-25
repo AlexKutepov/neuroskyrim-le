@@ -921,7 +921,6 @@ std::vector<ActiveQuestInfo> CollectRunningQuests(std::size_t maxCount, std::vec
             int stage=g_okQuestStage ? reinterpret_cast<PapyrusQuestIntFn>(addr::kPapyrusQuestGetStageId)(nullptr,0,q) : 0;
             if (stage<=0 && !tracked) continue;
             std::string title = FormFullName(q);
-            if (title.empty() && !tracked) continue;
             ActiveQuestInfo info;
             info.questPtr = q;
             info.formId = fid;
@@ -941,7 +940,9 @@ std::vector<ActiveQuestInfo> CollectRunningQuests(std::size_t maxCount, std::vec
                 std::string otext = SafeStr(txt);
                 if (!otext.empty()) info.objectives.push_back(otext);
             }
-            if (info.journalActive || out.size()<maxCount) out.push_back(std::move(info));
+            if(info.title.empty() && !info.objectives.empty())info.title=info.objectives.front();
+            if(info.title.empty() && !tracked)continue;
+            if (info.journalActive || !info.objectives.empty() || out.size()<maxCount) out.push_back(std::move(info));
             if (!finished && out.size()>=maxCount) break;
         }
     } catch (...) {
@@ -1725,25 +1726,6 @@ std::string PlayerDataJson() {
     return j + "}";
 }
 
-std::uint32_t NativeQuestId(std::uint32_t base) {
-    switch(base){
-    case 0x13BAF: case 0x13BA9: return 0x934F9;
-    case 0x13BAA: return 0x7105B;
-    case 0x13BAB: return 0xCA439;
-    case 0x13BA8: return 0x94E3C;
-    case 0x1347A: return 0x39645;
-    default: return 0;
-    }
-}
-int EngineNativeQuestStage(std::uint32_t quest) {
-    if(!quest || !g_okQuestStage || !g_okQuestCompleted)return -1;
-    try {
-        auto* q=LookupForm(quest);
-        if(!q || FormTypeOf(q)!=kFormType_Quest)return -1;
-        if(reinterpret_cast<PapyrusQuestBoolFn>(addr::kPapyrusQuestIsCompleted)(nullptr,0,q))return 65536;
-        return reinterpret_cast<PapyrusQuestIntFn>(addr::kPapyrusQuestGetStageId)(nullptr,0,q);
-    } catch (...) {return -1;}
-}
 
 std::string TargetDataJson(const ActorInfo& a) {
     std::string dummy;
@@ -1766,7 +1748,6 @@ std::string TargetDataJson(const ActorInfo& a) {
                     ",\"in_combat\":" + (InCombat(a.ref)?"true":"false") +
                     ",\"pact_ready\":true,\"travel\":" + JsonStr(TravelStatus(a)) +
                     ",\"ru_bed\":" + (CanGuideRoom(a)?"true":"false") +
-                    ",\"ru_task_stage\":" + std::to_string(EngineNativeQuestStage(NativeQuestId(a.baseId))) +
                     ",\"ru_contract\":" + JsonStr(RecruitRole(a)) + CompanyState(a) + OfficeState(a) +
                     ",\"hold_bounty\":" + std::to_string(debt) + ",\"hold_guard\":" + (hold ? "true":"false") +
                     ",\"isTeammate\":" + (a.teammate ? "true" : "false") +
@@ -2154,6 +2135,10 @@ int StoryIntroStage() {
         if (!g_okQuestStage || !q || FormTypeOf(q)!=kFormType_Quest) return 0;
         return reinterpret_cast<PapyrusQuestIntFn>(addr::kPapyrusQuestGetStageId)(nullptr,0,q);
     } catch (...) { return 0; }
+}
+std::string EngineQuestJournal(){
+    try {return "{\"active_quests\":"+JournalFields()+"}";}
+    catch (...) {return "{}";}
 }
 std::string StoryJournal() {
     try {
@@ -3501,59 +3486,84 @@ int EngineReadClickedTopic(std::string& name,std::string& choice) {
     return -1;
 }
 
-// Use the original list handler, never the quest VM or a guessed entry number.
-// Return 0 while the list is not ready, -1 to hand control back to the player,
-// 1 for the opening, 2 for the voluntary response (also if already open).
-int EngineChooseQuestTopic(const std::string& speaker,const std::string& first,const std::string& last) {
+// Read the actual list supplied by the game. There are no writable quest
+// addresses, guessed row numbers or script fragments in this path.
+namespace {
+int MenuNumber(GFxMovieViewLE* movie,const std::string& path){
+    GFxValueLE v{};
+    if(!movie->GetVariable(&v,path.c_str()) || (v.type&0x8F)!=3)return -1;
+    const auto n=v.data.number;
+    return n>=0 && n<=2147483647 && int(n)==n ? int(n) : -1;
+}
+std::string MenuCaption(GFxMovieViewLE* movie,const std::string& path){
+    std::string s;
+    if(!ReadHudString(movie,path.c_str(),s))return {};
+    return HudAnsi(s);
+}
+}
+bool EngineDialogueChoices(DialogueChoices& out){
+    out={};
     try {
         auto* movie=static_cast<GFxMovieViewLE*>(FindOpenMenuMovieView("Dialogue Menu"));
-        if (!movie || speaker.empty())return 0;
-        auto number=[&](const std::string& path){
-            GFxValueLE v{};
-            if(!movie->GetVariable(&v,path.c_str()) || (v.type&0x8F)!=3)return -1;
-            double n=v.data.number;
-            return n>=0 && n<=65535 && int(n)==n ? int(n) : -1;
-        };
-        auto caption=[&](const std::string& path){
-            std::string s;
-            if(!ReadHudString(movie,path.c_str(),s))return std::string();
-            return HudAnsi(s);
-        };
+        if(!movie)return false;
         for(const std::string root:{"_root.DialogueMenu_mc.","_root.DialogueMenuObj.","_root."}){
-            if(number(root+"eMenuState")!=1 && number(root+"menuState")!=1)continue;
-            const auto name=caption(root+"SpeakerName.text");
-            if(name.empty())continue;
-            if(name!=HudAnsi(speaker))return -1;
+            int state=MenuNumber(movie,root+"eMenuState");
+            if(state<0)state=MenuNumber(movie,root+"menuState");
+            if(state!=1)continue;
+            const auto speaker=MenuCaption(movie,root+"SpeakerName.text");
+            if(speaker.empty() || speaker.size()>180)continue;
             for(const auto list:{root+"TopicList.",root+"TopicListHolder.List_mc."}){
-                for(const auto entries:{list+"EntriesA.",list+"entryList."}){
-                    const int count=number(entries+"length");
-                    if(count<1 || count>64)continue;
-                    int match=-1,step=0,topic=-1;
-                    std::string expected;
+                for(const auto entries:{list+"entryList",list+"EntriesA"}){
+                    const int count=MenuNumber(movie,entries+".length");
+                    if(count<1 || count>128)continue;
+                    DialogueChoices result;
+                    result.movie=movie;
+                    result.root=root;
+                    result.list=list;
+                    result.speaker=speaker;
                     for(int i=0;i<count;++i){
-                        const auto row=entries+std::to_string(i)+".";
-                        const auto text=caption(row+"text");
-                        if(text.empty())return 0;
-                        if(text!=HudAnsi(first) && text!=HudAnsi(last))continue;
-                        if(match!=-1)return -1;
-                        match=i;
-                        step=text==HudAnsi(first) ? 1 : 2;
-                        topic=number(row+"topicIndex");
-                        expected=text;
+                        auto row=entries+"."+std::to_string(i)+".";
+                        int id=MenuNumber(movie,row+"topicIndex");
+                        if(id<0){
+                            row=entries+"["+std::to_string(i)+"].";
+                            id=MenuNumber(movie,row+"topicIndex");
+                        }
+                        auto title=MenuCaption(movie,row+"text");
+                        if(id<0 || title.empty() || title.size()>512)break;
+                        result.labels.push_back(title);
+                        result.ids.push_back(id);
                     }
-                    if(match<0 || topic<0)return 0;
-                    GFxValueLE val{};
-                    val.type=3;val.data.number=match;
-                    movie->SetVariable((list+"selectedIndex").c_str(),&val,0);
-                    if(number(list+"selectedIndex")!=match || caption(list+"selectedEntry.text")!=expected ||
-                       number(list+"selectedEntry.topicIndex")!=topic)return -1;
-                    if(!movie->Invoke((root+"onSelectionClick").c_str(),nullptr,static_cast<GFxValueLE*>(nullptr),0U))return -1;
-                    return step;
+                    if(result.labels.size()==size_t(count)){out=std::move(result);return true;}
                 }
             }
         }
-        return 0;
-    } catch (...) { return -1; }
+    } catch (...) {}
+    return false;
+}
+
+bool EngineSelectMenuChoice(const DialogueChoices& expected,int index,bool accept){
+    try {
+        DialogueChoices current;
+        if(index<0 || size_t(index)>=expected.labels.size() ||
+           !EngineDialogueChoices(current) || !(current==expected))return false;
+        const auto& text=current.labels[index];
+        const int id=current.ids[index];
+        if(std::count(current.ids.begin(),current.ids.end(),id)!=1 ||
+           std::count(current.labels.begin(),current.labels.end(),text)!=1)return false;
+        const auto& list=current.list;
+        auto* movie=static_cast<GFxMovieViewLE*>(current.movie);
+        if(!accept){
+            GFxValueLE value{};
+            value.type=3;value.data.number=index;
+            movie->SetVariable((list+"selectedIndex").c_str(),&value,0);
+        }
+        // Never move the cursor back on confirmation if the player moved it.
+        if(MenuNumber(movie,list+"selectedIndex")!=index ||
+           MenuCaption(movie,list+"selectedEntry.text")!=text ||
+           MenuNumber(movie,list+"selectedEntry.topicIndex")!=id)return false;
+        return !accept || movie->Invoke((current.root+"onSelectionClick").c_str(),nullptr,
+                                         static_cast<GFxValueLE*>(nullptr),0U);
+    } catch (...) {return false;}
 }
 
 bool EngineReadHudSubtitle(std::string& speaker, std::string& text) {

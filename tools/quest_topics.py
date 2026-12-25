@@ -1,47 +1,120 @@
-"""Read the player's actual translated topic choices. No quest data ships with the mod."""
+"""Build a private search index. The engine's current list alone allows a click."""
+from collections import defaultdict
 import json
+import re
+import struct
+
 from index_game import groups
 from scene_index import localized, number, topics
 
-# Actor base, quest form, first question, voluntary acceptance, reviewed INFO script.
-# No fragment execution here. The game itself owns every condition and side effect.
-CHAINS = {
-    'lars':   (0x13BAF,0x934F9,0x934E1,0xD3DDE,b'TIF__000D3DE0'),
-    'braith': (0x13BA9,0x934F9,0x934F1,0,None),
-    'amren':  (0x13BAA,0x7105B,0xE1FD5,0xE1FD4,b'TIF__000E1FD7'),
-    'ysolda': (0x13BAB,0xCA439,0xCA433,0xCA432,b'TIF__00079ADC'),
-    'andurs': (0x13BA8,0x94E3C,0x94E32,0xD3D5D,b'TIF__000D3D60'),
-    'lucan':  (0x1347A,0x39645,0x39621,0x5D46F,b'TIF__0008AFA1'),
-}
+MASTERS=('Skyrim','Update','Dawnguard','HearthFires','Dragonborn')
+
+
+def form(names, fid):
+    """Master-relative identifiers stay valid if the plugin order changes."""
+    slot=fid>>24
+    return f'{names[slot]}:{fid&0xffffff:06X}' if 0<=slot<len(names) and fid>0 else ''
+
+
+def objects(data):
+    """Object properties of VMAD scripts, without reading or executing bytecode."""
+    pos=0
+    def read(n):
+        nonlocal pos
+        if pos+n>len(data):raise ValueError
+        pos+=n
+        return data[pos-n:pos]
+    def word():return int.from_bytes(read(2),'little')
+    def string():read(word())
+    try:
+        version,fmt,count=struct.unpack('<HHH',read(6))
+        if version not in (4,5) or fmt not in (1,2):return
+        for _ in range(count):
+            string()
+            read(1)
+            for _ in range(word()):
+                string()
+                kind=read(2)[0]
+                if kind==1:
+                    obj=read(8)
+                    yield number(obj[4:] if fmt==2 else obj[:4])
+                elif kind==2:string()
+                elif kind in (3,4):read(4)
+                elif kind==5:read(1)
+                else:return
+    except ValueError:
+        return
 
 
 def build_routes(game,dest):
     data=game/'Data'
-    esm=data/'Skyrim.esm'
-    labels=localized(data/'Strings/Skyrim_Russian.STRINGS')
-    relevant={x for _,_,first,last,_ in CHAINS.values() for x in (first,last) if x}
-    titles={tid:labels.get(number(dict(fields).get(b'FULL',b'')),'')
-            for _,tid,fields in groups(esm,[b'DIAL']) if tid in relevant}
-    rows={}
-    for tid,fields in topics(esm):
-        if tid not in titles:continue
-        mapping=dict(fields)
-        ask=labels.get(number(mapping.get(b'RNAM',b''))) or titles[tid]
-        if not ask or len(ask)>120 or any(x in ask for x in '<>[]'):continue
-        actors={number(v[12:16]) for k,v in fields if k==b'CTDA' and len(v)>=24
-                and int.from_bytes(v[8:10],'little')==72 and not v[0]&0xf0
-                and v[4:8]==b'\0\0\x80?' and not number(v[20:24])}
-        links={number(v) for k,v in fields if k==b'TCLT'}
-        rows.setdefault(tid,[]).append((actors,ask,links,mapping.get(b'VMAD',b'')))
-    result={}
-    for key,(actor,quest,first,last,fragment) in CHAINS.items():
-        opening={ask for speakers,ask,links,_ in rows.get(first,[])
-                 if speakers=={actor} and (not last or last in links)}
-        accept={ask for speakers,ask,_,vm in rows.get(last,[]) if speakers=={actor} and fragment in vm}
-        if len(opening)!=1 or (last and len(accept)!=1):
-            print('No unambiguous local dialogue for',key)
-            continue
-        result[key]=dict(actor=f'{actor:08X}',quest=f'{quest:08X}',steps=[opening.pop(),*accept])
+    aliases,branches,dialogs,infos={},{},{},{}
+    quests=set()
+    installed=[]
+    for mod in MASTERS:
+        file=data/(mod+'.esm')
+        if not file.is_file():continue
+        labels=localized(data/'Strings'/(mod+'_Russian.STRINGS'))
+        lines=localized(data/'Strings'/(mod+'_Russian.ILSTRINGS'))
+        names=[mod.lower()]
+        installed.append(mod)
+        def key(raw):return form(names,number(raw))
+        for kind,fid,fields in groups(file,[b'TES4',b'DIAL',b'DLBR',b'QUST']):
+            if kind==b'TES4':
+                names=[v.rstrip(b'\0').decode().split('.')[0].lower() for k,v in fields if k==b'MAST']+[mod.lower()]
+                continue
+            uid=form(names,fid)
+            if not uid:continue
+            d=dict(fields)
+            if kind==b'DIAL':
+                dialogs[uid]=(key(d.get(b'QNAM',b'')),key(d.get(b'BNAM',b'')),labels.get(number(d.get(b'FULL',b'')),''))
+            elif kind==b'DLBR':
+                branches[uid]=key(d.get(b'SNAM',b''))
+            elif kind==b'QUST':
+                # Many dialogue containers have a title and stages, but no
+                # journal objective. They must not shadow a real side quest.
+                if b'QOBJ' in d:quests.add(uid)
+                slot=None
+                for field,value in fields:
+                    if field==b'ALST':slot=number(value)
+                    if field==b'ALED':slot=None
+                    if slot is not None and field in (b'ALFR',b'ALUA') and key(value):
+                        aliases[uid,slot]=key(value)
+
+        for parent,fid,fields in topics(file,with_ids=True):
+            uid=form(names,fid)
+            tid=form(names,parent)
+            if not uid or not tid:continue
+            d=dict(fields)
+            actors,slots,links=set(),set(),set()
+            for field,v in fields:
+                if field==b'TCLT':links.add(key(v))
+                if (field==b'CTDA' and len(v)>=24 and not v[0]&0xf0 and
+                        v[4:8]==b'\0\0\x80?' and not number(v[20:24])):
+                    func=int.from_bytes(v[8:10],'little')
+                    if func==72:actors.add(key(v[12:16]))
+                    if func==566:slots.add(number(v[12:16]))
+            # Only search terms, never preload unseen NPC answers into a prompt.
+            terms={w[:6] for tag,v in fields if tag==b'NAM1'
+                   for w in re.findall('[а-я]{5,}',lines.get(number(v),'').lower().replace('ё','е'))}
+            refs={form(names,x) for x in objects(d.get(b'VMAD',b''))}
+            infos[uid]=(tid,labels.get(number(d.get(b'RNAM',b'')),''),actors,slots,links,terms,refs)
+    seen=defaultdict(set)
+    graph=defaultdict(set)
+    for tid,override,actors,slots,links,terms,refs in infos.values():
+        parent,branch,default=dialogs.get(tid,('','',''))
+        title=override or default
+        if not title or len(title)>380 or '<' in title:continue
+        people=(actors|{aliases.get((parent,i),'') for i in slots})-{''}
+        targets=refs & quests
+        if parent in quests:targets.add(parent)
+        first=branches.get(branch,tid)==tid
+        row=(title,tuple(sorted(people)),tuple(sorted(targets)),first,tid)
+        seen[row].update(terms)
+        graph[tid].update(links-{''})
+    rows=[[*r,' '.join(sorted(words)[:72]),sorted(graph[r[-1]])] for r,words in seen.items()]
+    out={'version':2,'masters':installed,'rows':rows}
     dest.mkdir(exist_ok=True,parents=True)
-    (dest/'ru_local_topics.json').write_text(json.dumps(result,ensure_ascii=False),encoding='utf8')
-    print('Local quest dialogue paths:',len(result))
+    (dest/'ru_local_topics.json').write_text(json.dumps(out,ensure_ascii=False,separators=(',',':')),encoding='utf8')
+    print('Local dialogue index:',len(rows),'variants,',len({r[4] for r in rows}),'topics,',
+          len({q for r in rows for q in r[2]}),'linked quest records,',len(installed),'masters')
